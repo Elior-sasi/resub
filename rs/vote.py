@@ -13,6 +13,7 @@ QUOTES = str.maketrans({"’": "'", "‘": "'", "`": "'", "´": "'", "“": '"',
 def clean(text, lang="auto"):
     """Tidy one reading: quotes, spaces, the usual OCR slips in Latin text."""
     t = unicodedata.normalize("NFC", text or "").translate(QUOTES)
+    t = re.sub(r"[\u0591-\u05bd\u05bf\u05c1\u05c2\u05c4\u05c5\u05c7]", "", t)     # no niqqud / cantillation
     out = []
     for ln in t.split("\n"):
         ln = re.sub(r"\s+", " ", ln).strip()

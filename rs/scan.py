@@ -17,8 +17,9 @@ def _norm_box(b, w, h):
     return [b[0] / w, b[1] / h, b[2] / w, b[3] / h]
 
 
-def regions(video, info, eng, n=48, log=print, prog=None):
-    """Sample frames, OCR them, and find the bands where centred text keeps showing up."""
+def regions(video, info, eng, n=48, log=print, prog=None, any_text=False):
+    """Sample frames, OCR them, and find the bands where centred text keeps showing up.
+    any_text: the engine cannot read this language (Hebrew) - its boxes still say where text is."""
     W, H = info["width"], info["height"]
     N = max(1, vio.count_frames(video) or int(info["duration"] * info["fps"]))
     idx = sorted(set(int(N * (0.04 + 0.92 * k / max(1, n - 1))) for k in range(n)))
@@ -28,7 +29,7 @@ def regions(video, info, eng, n=48, log=print, prog=None):
     for i, fr in _frames_scaled(video, info, idx, sw, sh):
         for ln in eng.read(fr):
             t = ln["text"].strip()
-            if ln["conf"] < 0.75 or len(t) < 2:
+            if (ln["conf"] < 0.75 or len(t) < 2) and not any_text:
                 continue
             b = _norm_box(ln["box"], sw, sh)
             cx, cy = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
@@ -134,7 +135,7 @@ class Track:
 
     def __init__(self, rid, ink, min_frames=6, sens=0.5):
         self.rid, self.ink, self.min_frames = rid, ink, min_frames
-        self.present = max(12, int(0.35 * ink.th * ink.th))      # about one letter's worth of ink
+        self.present = max(12, int(0.2 * ink.th * ink.th))       # about half a letter of ink
         self.thr = 0.42 + 0.2 * (0.5 - sens)                      # how much change starts a new cue
         self.k3 = np.ones((3, 3), np.uint8)
         self.cur = None

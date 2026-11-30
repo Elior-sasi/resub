@@ -113,7 +113,7 @@ def run(d, s, log=print, prog=_noop, stage=_noop):
     stage("מאתר את אזור הכתוביות", 0.0, 0.06)
     regs = p.get("regions")
     if not regs or all(r.get("auto") for r in regs) and not p.get("regions_locked"):
-        regs = scan.regions(video, info, det, log=log, prog=prog)
+        regs = scan.regions(video, info, det, log=log, prog=prog, any_text=not ocr.can_read("paddle", lang))
         p["regions"] = regs; project.save(d, p)
     else:
         log("משתמש באזורים שסימנת")
@@ -210,20 +210,25 @@ def build(segs, regs, info, lang, d):
                   "conf": (sum(l["conf"] for l in c["lines"]) / len(c["lines"])) if c["lines"] else 0.0,
                   "italic": any(l.get("italic") for l in c["lines"])} for c in g["cands"]]
         text, conf, best, distinct = vote.decide(cands)
+        raw = cands
         if not vote.key(text) or conf < 0.3 or (len(vote.key(text)) <= 1 and conf < 0.8):
             continue
         it = abs(g.get("shear", 0.0)) >= 0.14 or (best and best.get("italic"))
         items.append({"seg": i, "r": g["r"], "pos": R[g["r"]]["pos"], "a": g["a"], "b": g["b"], "text": text,
                       "conf": conf, "cands": distinct, "italic": bool(it), "color": g.get("color"),
-                      "crop": g.get("crop"), "img": f"s{i}.jpg"})
+                      "crop": g.get("crop"), "img": f"s{i}.jpg", "raw": raw})
     # one cue cut in two by the picture moving behind it: same text, back to back
     items.sort(key=lambda c: (c["r"], c["a"]))
     merged = []
     for c in items:
         p = merged[-1] if merged else None
-        if p and p["r"] == c["r"] and c["a"] - p["b"] <= 8 and vote.sim(p["text"], c["text"]) >= 0.85:
+        gap = c["a"] - p["b"] if p else 99
+        if p and p["r"] == c["r"] and (gap <= 8 and vote.sim(p["text"], c["text"]) >= 0.85 or
+                                       gap <= 2 and vote.sim(p["text"], c["text"]) >= 0.7):
             keep = p if p["conf"] >= c["conf"] else c
-            p.update(text=keep["text"], conf=max(p["conf"], c["conf"]), cands=keep["cands"], img=keep["img"],
+            raw = p["raw"] + c["raw"]                  # one vote over the readings of both halves
+            text, conf, _, distinct = vote.decide(raw)
+            p.update(text=text, conf=conf, cands=distinct, img=keep["img"], raw=raw,
                      crop=keep["crop"], italic=keep["italic"], color=keep["color"], b=max(p["b"], c["b"]))
             continue
         merged.append(c)
@@ -235,6 +240,7 @@ def build(segs, regs, info, lang, d):
         c["end"] = round((c["b"] + 1) / fps, 3)
         c["review"] = c["conf"] < 0.8
         c["checked"] = False
+        c.pop("raw", None)
         out.append(c)
     return out
 
