@@ -5,7 +5,7 @@ import re, unicodedata
 from difflib import SequenceMatcher
 
 VARIANT_W = {"o": 1.0, "c": 0.9, "u": 1.0}
-ENGINE_W = {"paddle": 1.0, "surya": 1.0, "tesseract": 0.7}   # Tesseract is weaker: a tie-breaker
+ENGINE_W = {"paddle": 1.0, "surya": 1.0, "tesseract": 0.5}   # Tesseract is weaker: a tie-breaker
 QUOTES = str.maketrans({"’": "'", "‘": "'", "`": "'", "´": "'", "“": '"', "”": '"', "״": '"', "׳": "'",
                         "…": "...", "–": "-", "—": "-", "‐": "-", "‑": "-"})
 
