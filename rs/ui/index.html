@@ -470,7 +470,7 @@ textarea.cue:focus{border-color:var(--blue);outline:none}
       <div id="sy-st" class="unit" role="status" aria-live="polite"></div>
       <div class="row2"><button class="mini" id="sy-i">התקן את Surya</button><button class="mini" id="sy-r" hidden>הסר</button></div>
       <label class="chk"><input type="checkbox" id="s-tess" aria-describedby="tess-d"> Tesseract - קול שלישי בעברית</label>
-      <div id="tess-d" class="unit">מגיע עם התוכנה. חלש יותר לבד, אבל בהצבעה הוא עוזר להכריע כש-Surya מתלבט.</div>
+      <div id="tess-d" class="unit">מגיע עם התוכנה, כבוי כברירת מחדל. אפשר להדליק לפרק קשה - הוא מוסיף קול בהצבעה, אבל גם מסמן יותר כתוביות לבדיקה.</div>
       <label class="chk"><input type="checkbox" id="s-vote" aria-describedby="vote-d"> הצבעת מנועים</label>
       <div id="vote-d" class="unit">כל מנוע קורא כל כתובית בחמישה פריימים, בשלוש גרסאות: כמו שהיא, נקייה (אותיות שחורות על לבן) ומוגדלת פי 2. הקריאה שרוב הקריאות מסכימות איתה נבחרת, ומה שאין עליו הסכמה מסומן לבדיקה.</div>
     </div>
@@ -771,7 +771,7 @@ $('#qu-go').onclick=async()=>{const r=await api('/api/queue',{act:'start'});if(!
 let SET=null;
 async function openSettings(){const r=await api('/api/settings');SET=r;const s=r.settings;const L=$('#s-lang');L.replaceChildren();
   for(const[k,v]of Object.entries(r.langs))L.append(el('option',{value:k,text:v}));L.value=s.lang;
-  $('#s-paddle').checked=s.paddle;$('#s-tess').checked=s.tesseract!==false;$('#s-surya').checked=s.surya;$('#s-vote').checked=s.vote;$('#s-quality').value=s.quality;$('#s-sens').value=s.sens;$('#s-minf').value=s.min_frames;
+  $('#s-paddle').checked=s.paddle;$('#s-tess').checked=!!s.tesseract;$('#s-surya').checked=s.surya;$('#s-vote').checked=s.vote;$('#s-quality').value=s.quality;$('#s-sens').value=s.sens;$('#s-minf').value=s.min_frames;
   $('#s-gpu').checked=s.gpu;$('#gpu-st').textContent=r.gpu?'(נמצא כרטיס מסך)':'(לא נמצא - רץ על המעבד)';$('#s-tags').checked=s.tags;$('#s-colour').value=s.colour;$('#s-rtl').checked=s.rtl_marks;$('#s-over').checked=s.overwrite;
   $('#s-notify').checked=s.notify;$('#s-max').value=s.open_maximized?'1':'0';$('#s-fs').value=String(s.ui_fs);suryaShow(r.surya);openDlg('#d-settings')}
 function suryaShow(sy){const st=$('#sy-st');$('#sy-i').hidden=sy.ready||sy.state==='installing';$('#sy-r').hidden=!sy.ready;

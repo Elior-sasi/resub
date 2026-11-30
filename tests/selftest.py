@@ -17,7 +17,7 @@ clip = os.path.join(tmp, "clip.mp4")
 subprocess.run([sys.executable, os.path.join(HERE, "make_clip.py"), clip] + (["--he"] if he else []), check=True)
 truth = json.load(open(os.path.splitext(clip)[0] + ".truth.json", encoding="utf-8"))
 d = project.open_video(clip)
-s = {"surya": he, "paddle": not he, "lang": "he" if he else "auto"}
+s = {"surya": he, "paddle": not he, "lang": "he" if he else "auto", "tesseract": he}
 data = pipeline.run(d, s, stage=lambda n, a, b: print("##", n, flush=True))
 cues = data["cues"]
 for c in cues:

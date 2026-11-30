@@ -5,7 +5,7 @@ import numpy as np, cv2
 from . import vio, scan, ocr, vote, style, project
 
 DEFAULTS = {"lang": "auto", "paddle": True, "surya": True, "vote": True, "quality": "small", "sens": 0.5,
-            "min_frames": 6, "gpu": True, "picks": 5, "tesseract": True}
+            "min_frames": 6, "gpu": True, "picks": 5, "tesseract": False}
 
 
 def _noop(*a, **k):
