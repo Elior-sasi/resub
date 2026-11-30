@@ -25,6 +25,10 @@ def clean(text, lang="auto"):
             ln = re.sub(r"\s+([,.!?;:])", r"\1", ln)
             ln = re.sub(r"^[-–]\s*(?=\S)", "- ", ln)                       # dialogue dash
         ln = re.sub(r"^[\.,'\"_~]{1,2}\s+(?=\w)", "", ln)                 # stray dots before the text
+        if re.search(r"[\u0590-\u05ff]", ln):                            # Hebrew read in visual order: ?שלום -> שלום?
+            m = re.match(r"^([?!.,:;…]+)\s*(.+?)$", ln)
+            if m and not re.search(r"[?!.,:;]$", m.group(2)):
+                ln = m.group(2) + m.group(1)
         out.append(ln)
     return "\n".join(out)
 

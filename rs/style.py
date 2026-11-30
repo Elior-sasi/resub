@@ -34,7 +34,7 @@ def colour(bgr, mask):
         return None
     px = bgr[inner].reshape(-1, 3).astype(np.float32)
     v = px.max(axis=1)
-    px = px[v >= np.percentile(v, 40)]                   # the bright core, not the anti-aliased rim
+    px = px[v >= np.percentile(v, 75)]                   # the bright core, not the rim or the picture showing through
     b, g, r = np.median(px, axis=0)
     return "#%02x%02x%02x" % (int(r), int(g), int(b))
 
