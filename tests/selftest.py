@@ -4,6 +4,11 @@ import json, os, subprocess, sys, tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 from rs import project, pipeline, srt, vote  # noqa: E402
+for _s in (sys.stdout, sys.stderr):
+    try:
+        _s.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
 
 he = "--he" in sys.argv
 tmp = tempfile.mkdtemp(prefix="resub_test_")

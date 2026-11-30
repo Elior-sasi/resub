@@ -1,6 +1,11 @@
 """python -m rs                      the app
 python -m rs ocr VIDEO [--lang ja] [--out x.srt] [--no-surya]   one video to SRT from the command line"""
 import sys, os, json
+for _s in (sys.stdout, sys.stderr):
+    try:
+        _s.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
 
 
 def cli():
