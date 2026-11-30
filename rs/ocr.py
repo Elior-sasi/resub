@@ -127,6 +127,86 @@ def _cjk(t):
     return bool(re.search(r"[぀-ヿ㐀-鿿가-힯]", t))
 
 
+class Tesseract:
+    """Tesseract 5 (Apache 2.0) with the "best" Hebrew + English models - a third, independent voice for Hebrew,
+    next to Surya. In the Windows app: tesserocr (Tesseract inside the wheel) and tessdata shipped with the app.
+    Elsewhere: the tesseract program, if installed."""
+    name = "tesseract"
+    label = "Tesseract"
+    gpu = False
+    LANG = {"he": "heb+eng"}
+
+    def __init__(self, lang="he"):
+        import shutil, subprocess
+        self.lang = self.LANG.get(lang, "heb+eng")
+        self.lock = threading.Lock()
+        self.api = None
+        td = tessdata()
+        try:
+            import tesserocr
+            self.api = tesserocr.PyTessBaseAPI(path=td or tesserocr.get_languages()[0], lang=self.lang,
+                                               psm=tesserocr.PSM.SINGLE_BLOCK, oem=tesserocr.OEM.LSTM_ONLY)
+            self.tess = tesserocr
+        except ImportError:
+            self.exe = shutil.which("tesseract")
+            if not self.exe:
+                raise RuntimeError("Tesseract לא נמצא")
+            self.td = td
+            self.sp = subprocess
+
+    def read(self, img):
+        g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img.ndim == 3 else img
+        if g.shape[0] < 60:                       # Tesseract wants letters at least ~20 px tall
+            g = cv2.resize(g, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
+        if float(g.mean()) < 128:                 # dark picture: it reads dark text on light best
+            g = 255 - g
+        with self.lock:
+            return lines(self._api(g) if self.api else self._exe(g))
+
+    def _api(self, g):
+        from PIL import Image
+        T = self.tess
+        self.api.SetImage(Image.fromarray(g))
+        out = []
+        for _, box, _, _ in self.api.GetComponentImages(T.RIL.TEXTLINE, True) or []:
+            self.api.SetRectangle(box["x"], box["y"], box["w"], box["h"])
+            t = (self.api.GetUTF8Text() or "").strip()
+            if t:
+                out.append({"text": t, "conf": max(0.0, self.api.MeanTextConf() / 100.0),
+                            "box": [box["x"], box["y"], box["x"] + box["w"], box["y"] + box["h"]]})
+        return out
+
+    def _exe(self, g):
+        ok, png = cv2.imencode(".png", g)
+        cmd = [self.exe, "stdin", "stdout", "-l", self.lang, "--psm", "6", "--oem", "1", "tsv"]
+        if self.td:
+            cmd[1:1] = ["--tessdata-dir", self.td]
+        r = self.sp.run(cmd, input=png.tobytes(), capture_output=True)
+        rows = {}
+        for ln in r.stdout.decode("utf-8", "replace").splitlines()[1:]:
+            c = ln.split("\t")
+            if len(c) < 12 or not c[11].strip() or float(c[10]) < 0:
+                continue
+            key = (c[2], c[3], c[4])
+            x, y, w, h = (int(v) for v in c[6:10])
+            rows.setdefault(key, []).append((c[11], float(c[10]) / 100, [x, y, x + w, y + h]))
+        out = []
+        for ws in rows.values():
+            out.append({"text": " ".join(w[0] for w in ws), "conf": sum(w[1] for w in ws) / len(ws),
+                        "box": [min(w[2][0] for w in ws), min(w[2][1] for w in ws), max(w[2][2] for w in ws), max(w[2][3] for w in ws)]})
+        return out
+
+
+def tessdata():
+    """Folder with heb/eng .traineddata: shipped with the app, or RS_TESSDATA, or the system's."""
+    import sys
+    for d in (os.environ.get("RS_TESSDATA"), os.path.join(getattr(sys, "_MEIPASS", ""), "tessdata") if getattr(sys, "frozen", False) else None,
+              os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "tessdata")):
+        if d and os.path.exists(os.path.join(d, "heb.traineddata")):
+            return d
+    return None
+
+
 ENGINES = {}
 _ELOCK = threading.Lock()
 
@@ -138,6 +218,8 @@ def engine(name, lang="auto", quality="small", gpu=True):
         if key not in ENGINES:
             if name == "paddle":
                 ENGINES[key] = Paddle(lang, quality, gpu)
+            elif name == "tesseract":
+                ENGINES[key] = Tesseract(lang)
             elif name == "surya":
                 from . import surya
                 ENGINES[key] = surya.Client()
@@ -152,4 +234,13 @@ def can_read(name, lang):
     if name == "surya":
         from . import surya
         return surya.ready()
+    if name == "tesseract":
+        if lang not in Tesseract.LANG:
+            return False
+        try:
+            import tesserocr  # noqa: F401
+            return tessdata() is not None
+        except ImportError:
+            import shutil
+            return shutil.which("tesseract") is not None
     return False

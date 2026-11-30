@@ -1,11 +1,11 @@
-"""Engine voting: every engine reads every picture of a cue (the frame as is and a cleaned black-on-white
-version, from up to three frames of the cue). The reading the others agree with most wins. The agreement is
+"""Engine voting: every engine reads every picture of a cue (the frame as is, a cleaned black-on-white
+version and a sharpened 2x version, from up to five frames of the cue). The reading the others agree with most wins. The agreement is
 also the cue's confidence - low confidence sends the cue to review."""
 import re, unicodedata
 from difflib import SequenceMatcher
 
-VARIANT_W = {"o": 1.0, "c": 0.9}
-ENGINE_W = {"paddle": 1.0, "surya": 1.0}
+VARIANT_W = {"o": 1.0, "c": 0.9, "u": 1.0}
+ENGINE_W = {"paddle": 1.0, "surya": 1.0, "tesseract": 0.7}   # Tesseract is weaker: a tie-breaker
 QUOTES = str.maketrans({"’": "'", "‘": "'", "`": "'", "´": "'", "“": '"', "”": '"', "״": '"', "׳": "'",
                         "…": "...", "–": "-", "—": "-", "‐": "-", "‑": "-"})
 
@@ -13,11 +13,15 @@ QUOTES = str.maketrans({"’": "'", "‘": "'", "`": "'", "´": "'", "“": '"',
 def clean(text, lang="auto"):
     """Tidy one reading: quotes, spaces, the usual OCR slips in Latin text."""
     t = unicodedata.normalize("NFC", text or "").translate(QUOTES)
+    t = re.sub(r"[\u200e\u200f\u202a-\u202e\u2066-\u2069]", "", t)   # direction marks
     t = re.sub(r"[\u0591-\u05bd\u05bf\u05c1\u05c2\u05c4\u05c5\u05c7]", "", t)     # no niqqud / cantillation
     out = []
     for ln in t.split("\n"):
         ln = re.sub(r"\s+", " ", ln).strip()
-        if not ln:
+        ln = re.sub(r"^[|/\\]+\s*|\s*[|/\\]+$", "", ln)                 # edges of the picture read as | or /
+        if len(re.findall(r"\w", ln)) <= 1 and not re.fullmatch(r"[\w][?!.]*", ln or "x"):
+            continue                                                          # a stray mark, not a line
+        if len(re.findall(r"\w", ln)) == 1 and len(t.split("\n")) > 1:
             continue
         if re.search(r"[A-Za-z]", ln) and not re.search(r"[֐-׿぀-鿿]", ln):
             ln = re.sub(r"(?<![A-Za-z])\|(?![A-Za-z])", "I", ln)          # | read for I

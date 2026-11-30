@@ -5,7 +5,7 @@ import numpy as np, cv2
 from . import vio, scan, ocr, vote, style, project
 
 DEFAULTS = {"lang": "auto", "paddle": True, "surya": True, "vote": True, "quality": "small", "sens": 0.5,
-            "min_frames": 6, "gpu": True, "picks": 3}
+            "min_frames": 6, "gpu": True, "picks": 5, "tesseract": True}
 
 
 def _noop(*a, **k):
@@ -23,12 +23,16 @@ def engines_for(s, log=print):
     names = []
     if s.get("paddle", True) and ocr.can_read("paddle", lang):
         names.append("paddle")
+    if s.get("tesseract", True) and ocr.can_read("tesseract", lang):
+        names.append("tesseract")
     if s.get("surya", True):
         from . import surya
         if surya.ready():
             names.append("surya")
-        elif lang == "he" or not names:
+        elif not names:
             raise RuntimeError("השפה הזו נקראת רק ב-Surya, והוא עוד לא מותקן. התקן אותו בהעדפות (העדפות > מנועים).")
+        elif lang == "he":
+            log("Surya לא מותקן - העברית נקראת רק ב-Tesseract, והתוצאה תהיה חלשה יותר. מומלץ להתקין את Surya בהעדפות.")
     if not names:
         raise RuntimeError("אין מנוע OCR פעיל - בחר לפחות אחד בהעדפות")
     if not s.get("vote", True):
@@ -37,8 +41,8 @@ def engines_for(s, log=print):
 
 
 # ------------------------------------------------------------------ pictures of a cue
-def picks(g, n=3):
-    """Frames to read: the fullest frame in the middle of the cue, plus two more spread over it."""
+def picks(g, n=5):
+    """Frames to read: the fullest frame in the middle of the cue, plus up to four more spread over it."""
     fr = [(f, c) for f, c in g["cnt"] if g["a"] + 1 <= f <= g["b"] - 1] or g["cnt"]
     L = len(fr)
     mid = fr[int(L * 0.15):max(int(L * 0.15) + 1, int(L * 0.85))]
@@ -46,7 +50,7 @@ def picks(g, n=3):
     best = next(f for f, c in mid if c >= 0.97 * top)       # the earliest frame with (nearly) all of the text
     out = [best]
     if n > 1 and L >= 10:
-        for q in (0.3, 0.7):
+        for q in ((0.3, 0.7) if n <= 3 else (0.2, 0.4, 0.6, 0.8)):
             f = fr[min(L - 1, int(L * q))][0]
             if all(abs(f - x) >= 2 for x in out):
                 out.append(f)
@@ -95,6 +99,19 @@ def clean_variant(crop, ink, th, boxes=None):
     img = cv2.GaussianBlur(img, (0, 0), 0.6)
     img = cv2.copyMakeBorder(img, 12, 12, 16, 16, cv2.BORDER_CONSTANT, value=255)
     return cv2.cvtColor(img, cv2.COLOR_GRAY2BGR), m
+
+
+def upscaled(crop):
+    """Twice the size, sharp: small letters (720p, signs) read better."""
+    up = cv2.resize(crop, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
+    return cv2.addWeighted(up, 1.5, cv2.GaussianBlur(up, (0, 0), 1.2), -0.5, 0)
+
+
+def half(lines):
+    """Boxes read on the doubled picture, back in the crop's pixels."""
+    for ln in lines:
+        ln["box"] = [v / 2 for v in ln["box"]]
+    return lines
 
 
 # ------------------------------------------------------------------ run
@@ -165,7 +182,8 @@ def run(d, s, log=print, prog=_noop, stage=_noop):
             for n in fast:
                 lines = eng[n].read(crop)
                 g["cands"].append({"engine": n, "variant": "o", "k": k, "lines": lines})
-                boxes = boxes or [ln["box"] for ln in lines]
+                if n == "paddle":                  # Paddle's boxes are tight; Tesseract's take in picture edges
+                    boxes = boxes or [ln["box"] for ln in lines]
             if k == 0:
                 if boxes:                          # the picture for review: just the text, with some room
                     m_ = 0.6 * th
@@ -178,15 +196,17 @@ def run(d, s, log=print, prog=_noop, stage=_noop):
                 cv2.imwrite(os.path.join(d, "crops", f"s{i}.jpg"), fr[b_:d_, a_:c_], [cv2.IMWRITE_JPEG_QUALITY, 92])
             if s["vote"] or not fast:
                 cv_img, m = clean_variant(crop, inks[g["r"]], th, boxes)
+                up = upscaled(crop)
                 for n in fast:
                     g["cands"].append({"engine": n, "variant": "c", "k": k, "lines": eng[n].read(cv_img)})
+                    g["cands"].append({"engine": n, "variant": "u", "k": k, "lines": half(eng[n].read(up))})
                 if k == 0:
                     g["shear"] = style.italic(m)
                     g["color"] = style.colour(crop, m)
                 if "surya" in names:
-                    po = os.path.join(sdir, f"{i}_{k}_o.png"); pc = os.path.join(sdir, f"{i}_{k}_c.png")
-                    cv2.imwrite(po, crop); cv2.imwrite(pc, cv_img)
-                    g["svar"] += [(po, k, "o"), (pc, k, "c")]
+                    po, pc, pu = (os.path.join(sdir, f"{i}_{k}_{v}.png") for v in "ocu")
+                    cv2.imwrite(po, crop); cv2.imwrite(pc, cv_img); cv2.imwrite(pu, up)
+                    g["svar"] += [(po, k, "o"), (pc, k, "c"), (pu, k, "u")]
             elif k == 0:
                 _, m = clean_variant(crop, inks[g["r"]], th, boxes)
                 g["shear"] = style.italic(m); g["color"] = style.colour(crop, m)
@@ -227,7 +247,8 @@ def build(segs, regs, info, lang, d):
         raw = cands
         if not vote.key(text) or conf < 0.3 or (len(vote.key(text)) <= 1 and conf < 0.8):
             continue
-        it = abs(g.get("shear", 0.0)) >= 0.14 or (best and best.get("italic"))
+        # italic leans right; a lean to the left is the letters' own shape
+        it = g.get("shear", 0.0) >= 0.11 or (best and best.get("italic"))
         items.append({"seg": i, "r": g["r"], "pos": R[g["r"]]["pos"], "a": g["a"], "b": g["b"], "text": text,
                       "conf": conf, "cands": distinct, "italic": bool(it), "color": g.get("color"),
                       "crop": g.get("crop"), "img": f"s{i}.jpg", "raw": raw})
@@ -274,7 +295,7 @@ def reocr(d, ids, s, log=print, prog=_noop):
     need = {}
     for c in want:
         L = c["b"] - c["a"] + 1
-        fs = sorted(set([c["a"] + L // 2] + ([c["a"] + int(L * 0.3), c["a"] + int(L * 0.7)] if L >= 10 and s["vote"] else [])))
+        fs = sorted(set([c["a"] + L // 2] + ([c["a"] + int(L * q) for q in (0.2, 0.4, 0.6, 0.8)] if L >= 10 and s["vote"] else [])))
         c["_cands"], c["_sv"] = [], []
         for k, f in enumerate(fs):
             need.setdefault(f, []).append((c, k))
@@ -293,19 +314,23 @@ def reocr(d, ids, s, log=print, prog=_noop):
                 boxes = boxes or [ln["box"] for ln in lines]
                 if s["vote"]:
                     cv_img, _ = clean_variant(crop, scan.Ink(th, reg.get("v_fill", 235), s["sens"]), th, boxes)
-                    l2 = eng[n].read(cv_img)
-                    c["_cands"].append({"engine": n, "variant": "c", "k": k, "text": _text(l2),
-                                        "conf": sum(l["conf"] for l in l2) / len(l2) if l2 else 0.0})
+                    for v, img in (("c", cv_img), ("u", upscaled(crop))):
+                        l2 = eng[n].read(img)
+                        c["_cands"].append({"engine": n, "variant": v, "k": k, "text": _text(l2),
+                                            "conf": sum(l["conf"] for l in l2) / len(l2) if l2 else 0.0})
             if "surya" in names:
                 po = os.path.join(sdir, f"r{c['id']}_{k}.png"); cv2.imwrite(po, crop)
-                c["_sv"].append((po, k))
+                c["_sv"].append((po, k, "o"))
+                if s["vote"]:
+                    pu = os.path.join(sdir, f"r{c['id']}_{k}_u.png"); cv2.imwrite(pu, upscaled(crop))
+                    c["_sv"].append((pu, k, "u"))
         done += 1
         prog(0.8 * done / max(1, len(need)))
     if "surya" in names:
-        jobs = [(c, p_, k) for c in want for p_, k in c["_sv"]]
+        jobs = [(c, p_, k, v) for c in want for p_, k, v in c["_sv"]]
         res = eng["surya"].read_paths([j[1] for j in jobs])
-        for (c, _, k), lines in zip(jobs, res):
-            c["_cands"].append({"engine": "surya", "variant": "o", "k": k, "text": _text(lines),
+        for (c, _, k, v), lines in zip(jobs, res):
+            c["_cands"].append({"engine": "surya", "variant": v, "k": k, "text": _text(lines),
                                 "conf": sum(l["conf"] for l in lines) / len(lines) if lines else 0.0})
     shutil.rmtree(sdir, ignore_errors=True)
     for c in want:

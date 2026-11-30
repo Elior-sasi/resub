@@ -5,3 +5,4 @@ dist/
 bin/
 rs/_version.py
 *.spec
+assets/tessdata/
