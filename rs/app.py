@@ -479,6 +479,12 @@ class H(BaseHTTPRequestHandler):
                 p["regions"] = regs; p["regions_locked"] = True
             project.save(d, p)
             return self._send(200, {"ok": True})
+        if u.path == "/api/range":
+            d = STATE["proj"]; p = project.load(d)
+            r = b.get("range")
+            p["range"] = [int(r[0]), int(r[1])] if r else None
+            project.save(d, p)
+            return self._send(200, {"ok": True})
         if u.path == "/api/export":
             from . import srt
             d = STATE["proj"]; p = project.load(d); s = settings()

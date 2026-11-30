@@ -12,6 +12,11 @@ def _noop(*a, **k):
     pass
 
 
+def vio_tc(f, fps):
+    s = int(f / fps); r = round(fps) or 24
+    return f"{s // 3600:02d}:{s % 3600 // 60:02d}:{s % 60:02d}:{int(f) % r:02d}"
+
+
 def engines_for(s, log=print):
     """The engines this run uses, in order. Paddle reads in-line; Surya in one batch at the end."""
     lang = s.get("lang", "auto")
@@ -108,19 +113,28 @@ def run(d, s, log=print, prog=_noop, stage=_noop):
     if "paddle" in eng:
         log("PaddleOCR רץ על " + ("כרטיס המסך" if eng["paddle"].gpu else "המעבד"))
     N = vio.count_frames(video) or int(info["duration"] * info["fps"])
+    rng = p.get("range")
+    if rng:
+        rng = [max(0, int(rng[0])), min(N - 1, int(rng[1]))]
+        if rng[1] <= rng[0]:
+            rng = None
     t0 = time.time()
 
     stage("מאתר את אזור הכתוביות", 0.0, 0.06)
     regs = p.get("regions")
     if not regs or all(r.get("auto") for r in regs) and not p.get("regions_locked"):
-        regs = scan.regions(video, info, det, log=log, prog=prog, any_text=not ocr.can_read("paddle", lang))
+        regs = scan.regions(video, info, det, log=log, prog=prog, any_text=not ocr.can_read("paddle", lang), rng=rng)
         p["regions"] = regs; project.save(d, p)
     else:
         log("משתמש באזורים שסימנת")
     R = {r["id"]: r for r in regs}
 
     stage("סורק כל פריים", 0.06, 0.42)
-    segs, nf = scan.scan(video, info, regs, {"sens": s["sens"], "min_frames": s["min_frames"]}, prog=prog, n_frames=N)
+    if rng:
+        fps = info["fps_num"] / info["fps_den"]
+        log(f"רק הטווח שסימנת: {vio_tc(rng[0], fps)} עד {vio_tc(rng[1], fps)}")
+    segs, end = scan.scan(video, info, regs, {"sens": s["sens"], "min_frames": s["min_frames"]}, prog=prog, n_frames=N, rng=rng)
+    nf = end - (rng[0] if rng else 0)
     log(f"נסרקו {nf} פריימים, נמצאו {len(segs)} קטעים עם טקסט ({round(time.time() - t0)} שניות)")
 
     stage("קורא את הטקסט", 0.42, 0.9 if "surya" in names else 0.96)

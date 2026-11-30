@@ -4,6 +4,7 @@ Resub turns burned-in (hardcoded) subtitles in a video into an SRT. Windows app 
 panels, Premiere keys), private use. Engine: `rs/` (CLI `python -m rs ocr VIDEO`). App: `rs/app.py` + `rs/ui/index.html`
 (CSS copied from Retitle), packaged by `.github/workflows/build.yml` (PyInstaller, Windows, release per push to main,
 self-update from this public repo's releases - no token). `tests/selftest.py` must pass.
+Trim: project "range" [first, last] frame (I/O in the UI, Ctrl+Shift+X clears) limits regions + scan (ffmpeg trim). Q/W set the selected cue's start/end.
 
 Pipeline (rs/pipeline.py):
 1. scan.regions: OCR on ~48 frames -> bottom band (and top band when centred text keeps showing there), letter height, fill brightness. User-drawn regions (project "regions_locked") are kept.

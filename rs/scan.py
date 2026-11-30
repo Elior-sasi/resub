@@ -17,12 +17,14 @@ def _norm_box(b, w, h):
     return [b[0] / w, b[1] / h, b[2] / w, b[3] / h]
 
 
-def regions(video, info, eng, n=48, log=print, prog=None, any_text=False):
+def regions(video, info, eng, n=48, log=print, prog=None, any_text=False, rng=None):
     """Sample frames, OCR them, and find the bands where centred text keeps showing up.
     any_text: the engine cannot read this language (Hebrew) - its boxes still say where text is."""
     W, H = info["width"], info["height"]
     N = max(1, vio.count_frames(video) or int(info["duration"] * info["fps"]))
-    idx = sorted(set(int(N * (0.04 + 0.92 * k / max(1, n - 1))) for k in range(n)))
+    A, B = rng if rng else (0, N - 1)                  # only inside the marked range
+    L = max(1, B - A + 1)
+    idx = sorted(set(A + int(L * (0.04 + 0.92 * k / max(1, n - 1))) for k in range(n)))
     sw = min(W, 1280); sh = int(round(H * sw / W / 2)) * 2
     hits = []                            # (pos, box norm, v_fill)
     done = 0
@@ -210,8 +212,9 @@ def plan(info, regions, aw=None):
     return aw, ah, bands
 
 
-def scan(video, info, regions, opts=None, prog=None, n_frames=None, hw=True):
-    """Every frame, only the bands. Returns segments [{r, a, b, cnt, box (analysis px in band)}]."""
+def scan(video, info, regions, opts=None, prog=None, n_frames=None, hw=True, rng=None):
+    """Every frame (of the marked range `rng` = [first, last] frame, if given), only the bands.
+    Returns segments [{r, a, b, cnt, box (analysis px in band)}] and the frame after the last one read."""
     o = dict(DEFAULT, **(opts or {}))
     aw, ah, bands = plan(info, regions)
     s = aw / info["width"]
@@ -227,11 +230,15 @@ def scan(video, info, regions, opts=None, prog=None, n_frames=None, hw=True):
               + ";".join(crops) + ";" + "".join(f"[c{i}]" for i in range(len(bands))) + f"vstack=inputs={len(bands)}")
     rows = sum(b["y1"] - b["y0"] for b in bands)
     N = n_frames or vio.count_frames(video) or int(info["duration"] * info["fps"])
-    f = _run(video, vf, aw, rows, bands, tracks, N, prog, hw)
-    if f == 0 and hw:                          # a decoder that would not start on the card: once more on the CPU
+    A, B = (int(rng[0]), int(rng[1])) if rng else (0, None)
+    if rng:
+        vf = f"trim=start_frame={A}:end_frame={B + 1}," + vf
+        N = B - A + 1
+    f = _run(video, vf, aw, rows, bands, tracks, N, prog, hw, A)
+    if f == A and hw:                          # a decoder that would not start on the card: once more on the CPU
         for t in tracks:
             t.out.clear(); t.cur = None
-        f = _run(video, vf, aw, rows, bands, tracks, N, prog, False)
+        f = _run(video, vf, aw, rows, bands, tracks, N, prog, False, A)
     segs = []
     for t, b in zip(tracks, bands):
         t.end(f)
@@ -243,12 +250,13 @@ def scan(video, info, regions, opts=None, prog=None, n_frames=None, hw=True):
     return segs, f
 
 
-def _run(video, vf, aw, rows, bands, tracks, N, prog, hw):
+def _run(video, vf, aw, rows, bands, tracks, N, prog, hw, f0=0):
     cmd = [vio.FFMPEG, "-v", "error"] + (["-hwaccel", "auto"] if hw else []) + \
-          ["-i", video, "-map", "0:v:0", "-vf", vf, "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"]
+          ["-i", video, "-map", "0:v:0", "-vf", vf, "-fps_mode", "passthrough", "-frames:v", str(N),
+           "-f", "rawvideo", "-pix_fmt", "bgr24", "-"]
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=aw * rows * 3 * 8, **vio.NOWIN)
     n = aw * rows * 3
-    f = 0
+    f = f0
     prev = [None] * len(tracks)
     try:
         while True:
@@ -265,7 +273,7 @@ def _run(video, vf, aw, rows, bands, tracks, N, prog, hw):
                 y += h
             f += 1
             if prog and f % 50 == 0:
-                prog(min(0.999, f / max(1, N)))
+                prog(min(0.999, (f - f0) / max(1, N)))
     finally:
         p.stdout.close(); p.kill(); p.wait()
     return f
