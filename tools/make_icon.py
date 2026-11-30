@@ -1,25 +1,29 @@
-"""Builds the app icon (blue tile, a magnifier with R over a subtitle), the installer bitmap and the
-splash. usage: python tools/make_icon.py [bold font]"""
+"""Builds the app icon (option B in option C's colours: a white speech bubble with scan corners, the R and a
+subtitle bar, on blue), the installer bitmap and the splash. usage: python tools/make_icon.py [bold font]"""
 import os, sys
 from PIL import Image, ImageDraw, ImageFont
 
 FONT = sys.argv[1] if len(sys.argv) > 1 else "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf"
-BLUE, WHITE, YELLOW, LIGHT = (20, 115, 230), (255, 255, 255), (255, 209, 102), (190, 215, 255)
+BLUE, WHITE, Y = (20, 115, 230), (255, 255, 255), (255, 209, 102)
+
+
+def corners(d, x0, y0, x1, y1, col, w, L):
+    for (x, y, dx, dy) in [(x0, y0, 1, 1), (x1, y0, -1, 1), (x0, y1, 1, -1), (x1, y1, -1, -1)]:
+        d.line([x, y, x + L * dx, y], fill=col, width=w); d.line([x, y, x, y + L * dy], fill=col, width=w)
 
 
 def draw(size=1024, small=False):
-    """Option 2 (a magnifier over a subtitle) in option 3's colours."""
     k = size / 100
     im = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
     d.rounded_rectangle([0, 0, size - 1, size - 1], radius=22 * k, fill=BLUE)
-    w = (8 if small else 6.5) * k
-    d.rounded_rectangle([12.5 * k, 62.5 * k, 75 * k, 72.5 * k], radius=5 * k, fill=WHITE)
-    d.rounded_rectangle([22.5 * k, 76.5 * k, 65 * k, 85 * k], radius=4.5 * k, fill=LIGHT)
-    d.ellipse([42.5 * k, 17.5 * k, 82.5 * k, 57.5 * k], outline=YELLOW, width=int(w))
-    d.line([77.5 * k, 52.5 * k, 90 * k, 65 * k], fill=YELLOW, width=int(8.5 * k))
-    f = ImageFont.truetype(FONT, int((30 if small else 27.5) * k))
-    d.text((62.5 * k, 45.5 * k), "R", font=f, fill=WHITE, anchor="ms")
+    d.rounded_rectangle([12.5 * k, 15 * k, 87.5 * k, 70 * k], radius=11 * k, fill=WHITE)
+    d.polygon([(25 * k, 67.5 * k), (42.5 * k, 67.5 * k), (22.5 * k, 86 * k)], fill=WHITE)
+    if not small:
+        corners(d, 21 * k, 22.5 * k, 79 * k, 62.5 * k, BLUE, int(3.5 * k), 9 * k)
+    f = ImageFont.truetype(FONT, int((36 if small else 27.5) * k))
+    d.text((50 * k, (50 if small else 45) * k), "R", font=f, fill=BLUE, anchor="ms")
+    d.rounded_rectangle([35 * k, (53 if small else 49.5) * k, 65 * k, (59 if small else 55) * k], radius=3 * k, fill=Y)
     return im
 
 
@@ -30,13 +34,16 @@ big.resize((128, 128), Image.LANCZOS).save("rs/ui/icon.png")
 sizes = [16, 20, 24, 32, 40, 48, 64, 128, 256]
 frames = [draw(1024, small=s <= 32).resize((s, s), Image.LANCZOS) for s in sizes]
 frames[-1].save("assets/icon.ico", sizes=[(s, s) for s in sizes], append_images=frames[:-1])
-wz = Image.new("RGB", (55, 58), (255, 255, 255))
-wz.paste(draw(1024, True).resize((48, 48), Image.LANCZOS), (3, 5), draw(1024, True).resize((48, 48), Image.LANCZOS))
-wz.save("assets/icon_wizard.bmp")
+sm = draw(1024, True).resize((48, 48), Image.LANCZOS)
+wz = Image.new("RGB", (55, 58), (255, 255, 255)); wz.paste(sm, (3, 5), sm); wz.save("assets/icon_wizard.bmp")
 sp = Image.new("RGB", (720, 300), (22, 22, 22))
-sp.paste(big.resize((150, 150), Image.LANCZOS), (40, 75), big.resize((150, 150), Image.LANCZOS))
+b150 = big.resize((150, 150), Image.LANCZOS); sp.paste(b150, (40, 75), b150)
 d = ImageDraw.Draw(sp)
 d.text((220, 150), "Resub", font=ImageFont.truetype(FONT, 84), fill=WHITE, anchor="lm")
-d.text((224, 215), "burned-in subtitles to SRT", font=ImageFont.truetype(FONT, 24), fill=(190, 215, 255), anchor="lm")
+d.text((224, 215), "burned-in subtitles to SRT", font=ImageFont.truetype(FONT, 24), fill=(170, 200, 240), anchor="lm")
 sp.save("assets/splash.png")
+pv = Image.new("RGB", (620, 300), (24, 24, 28)); x = 20
+for s in [256, 64, 32, 16]:
+    fr = next(f for f, z in zip(frames, sizes) if z == s); pv.paste(fr, (x, 150 - s // 2), fr); x += s + 40
+pv.save("assets/icon_preview.png")
 print("ok")
