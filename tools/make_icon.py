@@ -1,5 +1,5 @@
 """Builds the app icon (option B in option C's colours: a white speech bubble with scan corners, the R and a
-subtitle bar, on blue), the installer bitmap and the splash. usage: python tools/make_icon.py [bold font]"""
+two subtitle bars, on blue), the installer bitmap and the splash. usage: python tools/make_icon.py [bold font]"""
 import os, sys
 from PIL import Image, ImageDraw, ImageFont
 
@@ -21,9 +21,10 @@ def draw(size=1024, small=False):
     d.polygon([(25 * k, 67.5 * k), (42.5 * k, 67.5 * k), (22.5 * k, 86 * k)], fill=WHITE)
     if not small:
         corners(d, 21 * k, 22.5 * k, 79 * k, 62.5 * k, BLUE, int(3.5 * k), 9 * k)
-    f = ImageFont.truetype(FONT, int((36 if small else 27.5) * k))
-    d.text((50 * k, (50 if small else 45) * k), "R", font=f, fill=BLUE, anchor="ms")
-    d.rounded_rectangle([35 * k, (53 if small else 49.5) * k, 65 * k, (59 if small else 55) * k], radius=3 * k, fill=Y)
+    f = ImageFont.truetype(FONT, int((32 if small else 25) * k))
+    d.text((50 * k, (44 if small else 41) * k), "R", font=f, fill=BLUE, anchor="ms")
+    d.rounded_rectangle([35 * k, (47 if small else 45) * k, 65 * k, (53 if small else 50.5) * k], radius=3 * k, fill=Y)
+    d.rounded_rectangle([41 * k, (56.5 if small else 53.5) * k, 59 * k, (61.5 if small else 58) * k], radius=2.5 * k, fill=(190, 215, 255))
     return im
 
 
