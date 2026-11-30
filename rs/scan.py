@@ -1,0 +1,270 @@
+"""Finding the subtitles in time and place.
+
+1. regions(): where on the screen the subtitles are (bottom, and the top when signs/second speakers show
+   there), how tall the letters are and how bright their fill is - from OCR on ~50 frames across the video.
+2. scan(): one pass over every frame of the video, only the subtitle bands, small. In each frame the
+   "ink" = bright pixels that touch a dark outline/shadow (what burned-in subtitles look like), kept only in
+   letter-sized pieces. A cue starts when ink appears and ends when it disappears or changes to other ink.
+   Frame exact: every frame is looked at, no sampling."""
+import subprocess
+import numpy as np, cv2
+from . import vio
+
+DEFAULT = {"sens": 0.5, "min_frames": 6, "dark": 72}
+
+
+def _norm_box(b, w, h):
+    return [b[0] / w, b[1] / h, b[2] / w, b[3] / h]
+
+
+def regions(video, info, eng, n=48, log=print, prog=None):
+    """Sample frames, OCR them, and find the bands where centred text keeps showing up."""
+    W, H = info["width"], info["height"]
+    N = max(1, vio.count_frames(video) or int(info["duration"] * info["fps"]))
+    idx = sorted(set(int(N * (0.04 + 0.92 * k / max(1, n - 1))) for k in range(n)))
+    sw = min(W, 1280); sh = int(round(H * sw / W / 2)) * 2
+    hits = []                            # (pos, box norm, v_fill)
+    done = 0
+    for i, fr in _frames_scaled(video, info, idx, sw, sh):
+        for ln in eng.read(fr):
+            t = ln["text"].strip()
+            if ln["conf"] < 0.75 or len(t) < 2:
+                continue
+            b = _norm_box(ln["box"], sw, sh)
+            cx, cy = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
+            if abs(cx - 0.5) > 0.2:
+                continue                      # subtitles are centred; text off to the side is in the picture
+            x0, y0, x1, y1 = [int(v) for v in ln["box"]]
+            crop = fr[max(0, y0):y1, max(0, x0):x1]
+            v = float(np.percentile(crop.max(axis=2), 92)) if crop.size else 255
+            pos = "bottom" if cy > 0.55 else "top" if cy < 0.33 else None
+            if pos:
+                hits.append((pos, b, v, i))
+        done += 1
+        if prog:
+            prog(done / len(idx))
+    out = []
+    for pos in ("bottom", "top"):
+        hs = [h for h in hits if h[0] == pos]
+        frames_with = len(set(h[3] for h in hs))
+        need = 3 if pos == "bottom" else max(3, int(0.12 * len(idx)))
+        if frames_with < need:
+            continue
+        ys0 = np.array([h[1][1] for h in hs]); ys1 = np.array([h[1][3] for h in hs])
+        th = float(np.median(ys1 - ys0))
+        y0 = float(np.percentile(ys0, 3)) - 0.6 * th; y1 = float(np.percentile(ys1, 97)) + 0.6 * th
+        if y1 - y0 < 2.4 * th:                  # room for a second line
+            if pos == "bottom":
+                y0 = y1 - 2.4 * th
+            else:
+                y1 = y0 + 2.4 * th
+        out.append({"id": pos, "pos": pos, "x0": 0.03, "x1": 0.97, "y0": max(0.0, y0), "y1": min(1.0, y1),
+                    "text_h": th, "v_fill": float(np.median([h[2] for h in hs])), "auto": True, "n": frames_with})
+    if not any(r["pos"] == "bottom" for r in out):
+        out.insert(0, {"id": "bottom", "pos": "bottom", "x0": 0.03, "x1": 0.97, "y0": 0.72, "y1": 0.97,
+                       "text_h": 0.05, "v_fill": 235.0, "auto": False, "n": 0})
+        log("לא נמצאו כתוביות בדגימה - אזור ברירת מחדל בתחתית המסך")
+    for r in out:
+        log(f"אזור {'תחתון' if r['pos'] == 'bottom' else 'עליון'}: {round(r['y0'] * 100)}%-{round(r['y1'] * 100)}% מגובה המסך"
+            + (f", נמצא ב-{r['n']} פריימים לדוגמה" if r["n"] else ""))
+    return out
+
+
+def _frames_scaled(video, info, idx, sw, sh):
+    """Only frames `idx`, scaled, one decode pass."""
+    if not idx:
+        return
+    expr = "+".join(f"eq(n\\,{i})" for i in idx)
+    cmd = [vio.FFMPEG, "-v", "error", "-i", video, "-map", "0:v:0", "-vf", f"select={expr},scale={sw}:{sh}:flags=area",
+           "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"]
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **vio.NOWIN)
+    n = sw * sh * 3
+    try:
+        for i in idx:
+            buf = p.stdout.read(n)
+            if len(buf) < n:
+                break
+            yield i, np.frombuffer(buf, np.uint8).reshape(sh, sw, 3)
+    finally:
+        p.stdout.close(); p.kill(); p.wait()
+
+
+# ------------------------------------------------------------------ ink
+class Ink:
+    """Letter pixels of burned-in subtitles in one band: bright fill touching a dark edge, in letter-sized pieces."""
+
+    def __init__(self, text_h_px, v_fill, sens=0.5, dark=72):
+        self.th = max(6.0, float(text_h_px))
+        # the fill threshold: a little under the subtitles' own brightness; lower with more sensitivity
+        self.v_lo = float(np.clip(v_fill - 40 - 50 * sens, 110, 215))
+        self.dark = dark
+        self.rad = max(2, int(round(0.16 * self.th)))
+        self.k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * self.rad + 1, 2 * self.rad + 1))
+        self.min_area = max(3, int(0.015 * self.th * self.th))
+
+    def mask(self, bgr):
+        v = bgr.max(axis=2)
+        bright = (v >= self.v_lo).astype(np.uint8)
+        dark = (v <= self.dark).astype(np.uint8)
+        m = bright & cv2.dilate(dark, self.k)
+        n, lab, st, _ = cv2.connectedComponentsWithStats(m, connectivity=8)
+        if n <= 1:
+            return np.zeros(m.shape, bool)
+        h, w, a = st[:, cv2.CC_STAT_HEIGHT], st[:, cv2.CC_STAT_WIDTH], st[:, cv2.CC_STAT_AREA]
+        fill = a / np.maximum(1, h * w)
+        solid_ok = (fill < 0.92) | (w < 0.3 * self.th) | (h < 0.35 * self.th)     # I, l, 1, dots and dashes are solid
+        ok = (h >= 0.12 * self.th) & (h <= 1.6 * self.th) & (w <= 3.5 * self.th) & (a >= self.min_area) & solid_ok
+        ok[0] = False
+        return ok[lab]
+
+
+def _diff(a, b, k3):
+    """How different two ink masks are (0 same .. 1 nothing in common), 1 px of jitter forgiven."""
+    sa, sb = int(a.sum()), int(b.sum())
+    if sa + sb == 0:
+        return 0.0
+    da = cv2.dilate(a.astype(np.uint8), k3).astype(bool); db = cv2.dilate(b.astype(np.uint8), k3).astype(bool)
+    return float((a & ~db).sum() + (b & ~da).sum()) / (sa + sb)
+
+
+class Track:
+    """Cue boundaries in one band, frame by frame. It is fed the "stable" ink of each frame (ink here and in
+    the frame before), so a moving picture does not count as a change - subtitles stand still. A cue that
+    is visible from frame a shows up in the stable ink from a+1; the start is set back by that frame."""
+
+    def __init__(self, rid, ink, min_frames=6, sens=0.5):
+        self.rid, self.ink, self.min_frames = rid, ink, min_frames
+        self.present = max(12, int(0.35 * ink.th * ink.th))      # about one letter's worth of ink
+        self.thr = 0.42 + 0.2 * (0.5 - sens)                      # how much change starts a new cue
+        self.k3 = np.ones((3, 3), np.uint8)
+        self.cur = None
+        self.out = []
+        self.prev_here = False
+
+    def _open(self, a, f, m, c):
+        ys, xs = np.nonzero(m)
+        self.cur = {"r": self.rid, "a": a, "ref": m, "refc": c, "last": f, "cnt": [(f, c)], "chg": 0, "chg_at": 0,
+                    "chg_gap": False, "miss": 0, "box": [int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max())]}
+
+    def _close(self):
+        c = self.cur; self.cur = None
+        if c is None:
+            return
+        c["b"] = c["last"]
+        c["cnt"] = [(f, n) for f, n in c["cnt"] if f <= c["b"]]
+        if c["b"] - c["a"] + 1 >= self.min_frames and c["cnt"] and max(n for _, n in c["cnt"]) >= self.present * 1.5:
+            self.out.append({k: c[k] for k in ("r", "a", "b", "cnt", "box")})
+
+    def _grow(self, m):
+        ys, xs = np.nonzero(m)
+        bx = self.cur["box"]
+        self.cur["box"] = [min(bx[0], int(xs.min())), min(bx[1], int(ys.min())), max(bx[2], int(xs.max())), max(bx[3], int(ys.max()))]
+
+    def push(self, f, m):
+        c = int(m.sum())
+        here = c >= self.present
+        cur = self.cur
+        was = self.prev_here
+        self.prev_here = here
+        if cur is None:
+            if here:
+                self._open(max(0, f - 1), f, m, c)
+            return
+        if not here:
+            cur["miss"] += 1; cur["chg"] = 0
+            if cur["miss"] >= 2:
+                self._close()
+            return
+        d = _diff(cur["ref"], m, self.k3)
+        if f - cur["a"] < 8 and c >= cur["refc"] * 0.9 and cur["chg"] == 0:   # fading in: the cue keeps growing
+            cur["ref"], cur["refc"] = m, c
+            d = 0.0
+        if d <= self.thr:
+            cur.update(last=f, miss=0, chg=0)
+            cur["cnt"].append((f, c)); self._grow(m)
+            return
+        if cur["chg"] == 0:
+            cur["chg_at"], cur["chg_gap"] = f, not was
+        cur["chg"] += 1; cur["miss"] = 0
+        if cur["chg"] >= 2:                            # two frames in a row that are another cue
+            at, gap = cur["chg_at"], cur["chg_gap"]
+            self._close()
+            self._open(at - 1 if gap else at, f, m, c)
+
+    def end(self, f):
+        if self.cur is not None:
+            self._close()
+
+
+def plan(info, regions, aw=None):
+    """Analysis size and the pixel rows of each band at that size."""
+    W, H = info["width"], info["height"]
+    aw = aw or (min(W, 960) // 2 * 2)
+    ah = int(round(H * aw / W / 2)) * 2
+    bands = []
+    for r in regions:
+        y0 = int(r["y0"] * ah) // 2 * 2; y1 = min(ah, int(np.ceil(r["y1"] * ah / 2)) * 2)
+        x0 = int(r["x0"] * aw); x1 = int(np.ceil(r["x1"] * aw))
+        bands.append({"id": r["id"], "y0": y0, "y1": max(y0 + 8, y1), "x0": x0, "x1": x1})
+    return aw, ah, bands
+
+
+def scan(video, info, regions, opts=None, prog=None, n_frames=None, hw=True):
+    """Every frame, only the bands. Returns segments [{r, a, b, cnt, box (analysis px in band)}]."""
+    o = dict(DEFAULT, **(opts or {}))
+    aw, ah, bands = plan(info, regions)
+    s = aw / info["width"]
+    tracks = []
+    for r, b in zip(regions, bands):
+        ink = Ink(r["text_h"] * ah, r.get("v_fill", 235), o["sens"], o["dark"])
+        tracks.append(Track(r["id"], ink, o["min_frames"], o["sens"]))
+    crops = [f"[s{i}]crop={aw}:{b['y1'] - b['y0']}:0:{b['y0']}[c{i}]" for i, b in enumerate(bands)]
+    if len(bands) == 1:
+        vf = f"scale={aw}:{ah}:flags=area,crop={aw}:{bands[0]['y1'] - bands[0]['y0']}:0:{bands[0]['y0']}"
+    else:
+        vf = (f"scale={aw}:{ah}:flags=area,split={len(bands)}" + "".join(f"[s{i}]" for i in range(len(bands))) + ";"
+              + ";".join(crops) + ";" + "".join(f"[c{i}]" for i in range(len(bands))) + f"vstack=inputs={len(bands)}")
+    rows = sum(b["y1"] - b["y0"] for b in bands)
+    N = n_frames or vio.count_frames(video) or int(info["duration"] * info["fps"])
+    f = _run(video, vf, aw, rows, bands, tracks, N, prog, hw)
+    if f == 0 and hw:                          # a decoder that would not start on the card: once more on the CPU
+        for t in tracks:
+            t.out.clear(); t.cur = None
+        f = _run(video, vf, aw, rows, bands, tracks, N, prog, False)
+    segs = []
+    for t, b in zip(tracks, bands):
+        t.end(f)
+        for g in t.out:
+            g["band"] = [b["x0"], b["y0"], b["x1"], b["y1"]]
+            g["scale"] = s
+            segs.append(g)
+    segs.sort(key=lambda g: (g["a"], g["r"]))
+    return segs, f
+
+
+def _run(video, vf, aw, rows, bands, tracks, N, prog, hw):
+    cmd = [vio.FFMPEG, "-v", "error"] + (["-hwaccel", "auto"] if hw else []) + \
+          ["-i", video, "-map", "0:v:0", "-vf", vf, "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"]
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=aw * rows * 3 * 8, **vio.NOWIN)
+    n = aw * rows * 3
+    f = 0
+    prev = [None] * len(tracks)
+    try:
+        while True:
+            buf = p.stdout.read(n)
+            if len(buf) < n:
+                break
+            img = np.frombuffer(buf, np.uint8).reshape(rows, aw, 3)
+            y = 0
+            for k, (t, b) in enumerate(zip(tracks, bands)):
+                h = b["y1"] - b["y0"]
+                m = t.ink.mask(img[y:y + h, b["x0"]:b["x1"]])
+                t.push(f, m & prev[k] if prev[k] is not None else np.zeros_like(m))
+                prev[k] = m
+                y += h
+            f += 1
+            if prog and f % 50 == 0:
+                prog(min(0.999, f / max(1, N)))
+    finally:
+        p.stdout.close(); p.kill(); p.wait()
+    return f

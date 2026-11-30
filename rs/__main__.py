@@ -1,0 +1,42 @@
+"""python -m rs                      the app
+python -m rs ocr VIDEO [--lang ja] [--out x.srt] [--no-surya]   one video to SRT from the command line"""
+import sys, os, json
+
+
+def cli():
+    import argparse
+    ap = argparse.ArgumentParser(prog="resub")
+    sub = ap.add_subparsers(dest="cmd")
+    o = sub.add_parser("ocr", help="video -> SRT")
+    o.add_argument("video")
+    o.add_argument("--lang", default=None)
+    o.add_argument("--out", default=None)
+    o.add_argument("--no-surya", action="store_true")
+    o.add_argument("--no-vote", action="store_true")
+    o.add_argument("--json", action="store_true", help="print the cues as JSON")
+    a = ap.parse_args()
+    if a.cmd != "ocr":
+        ap.print_help(); return
+    from . import project, pipeline, srt, app
+    s = app.settings()
+    if a.lang:
+        s["lang"] = a.lang
+    if a.no_surya:
+        s["surya"] = False
+    if a.no_vote:
+        s["vote"] = False
+    d = project.open_video(a.video)
+    data = pipeline.run(d, s, stage=lambda n, x, y: print("##", n, flush=True))
+    out = a.out or srt.out_path(a.video, overwrite=True)
+    srt.write(out, data["cues"], tags=s["tags"], colour=s["colour"], rtl_marks=s["rtl_marks"])
+    print("saved", out)
+    if a.json:
+        print(json.dumps(data["cues"], ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] in ("ocr", "-h", "--help"):
+        cli()
+    else:
+        from .app import main
+        main()

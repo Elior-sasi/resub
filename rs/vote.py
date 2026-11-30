@@ -1,0 +1,65 @@
+"""Engine voting: every engine reads every picture of a cue (the frame as is and a cleaned black-on-white
+version, from up to three frames of the cue). The reading the others agree with most wins. The agreement is
+also the cue's confidence - low confidence sends the cue to review."""
+import re, unicodedata
+from difflib import SequenceMatcher
+
+VARIANT_W = {"o": 1.0, "c": 0.9}
+ENGINE_W = {"paddle": 1.0, "surya": 1.0}
+QUOTES = str.maketrans({"’": "'", "‘": "'", "`": "'", "´": "'", "“": '"', "”": '"', "״": '"', "׳": "'",
+                        "…": "...", "–": "-", "—": "-", "‐": "-", "‑": "-"})
+
+
+def clean(text, lang="auto"):
+    """Tidy one reading: quotes, spaces, the usual OCR slips in Latin text."""
+    t = unicodedata.normalize("NFC", text or "").translate(QUOTES)
+    out = []
+    for ln in t.split("\n"):
+        ln = re.sub(r"\s+", " ", ln).strip()
+        if not ln:
+            continue
+        if re.search(r"[A-Za-z]", ln) and not re.search(r"[֐-׿぀-鿿]", ln):
+            ln = re.sub(r"(?<![A-Za-z])\|(?![A-Za-z])", "I", ln)          # | read for I
+            ln = re.sub(r"(?<=[a-z])\|", "l", ln)
+            ln = re.sub(r"\s+([,.!?;:])", r"\1", ln)
+            ln = re.sub(r"^[-–]\s*(?=\S)", "- ", ln)                       # dialogue dash
+        ln = re.sub(r"^[\.,'\"_~]{1,2}\s+(?=\w)", "", ln)                 # stray dots before the text
+        out.append(ln)
+    return "\n".join(out)
+
+
+def key(t):
+    return re.sub(r"[\s\W_]+", "", t.lower())
+
+
+def sim(a, b):
+    ka, kb = key(a), key(b)
+    if not ka and not kb:
+        return 1.0
+    if not ka or not kb:
+        return 0.0
+    return SequenceMatcher(None, ka, kb, autojunk=False).ratio()
+
+
+def decide(cands):
+    """cands: [{engine, variant, k (frame), text, conf}] -> (text, conf 0..1, best cand, distinct readings)."""
+    cs = [c for c in cands if key(c["text"])]
+    if not cs:
+        return "", 0.0, None, []
+    w = [VARIANT_W.get(c["variant"], 1.0) * ENGINE_W.get(c["engine"], 1.0) * max(0.05, c["conf"]) for c in cs]
+    S = [[1.0 if i == j else sim(a["text"], b["text"]) for j, b in enumerate(cs)] for i, a in enumerate(cs)]
+    score = [sum(S[i][j] * w[j] for j in range(len(cs))) for i in range(len(cs))]
+    i = max(range(len(cs)), key=lambda i: (score[i], w[i]))
+    best = cs[i]
+    tot = sum(w) + sum(0.6 for c in cands if not key(c["text"]))     # engines that read nothing count against
+    agree = score[i] / tot if tot else 0.0
+    conf = round(min(1.0, agree) * (0.5 + 0.5 * best["conf"]), 3)
+    seen, distinct = set(), []
+    for j in sorted(range(len(cs)), key=lambda j: -score[j]):
+        k = cs[j]["text"]
+        if k in seen:
+            continue
+        seen.add(k)
+        distinct.append({"engine": cs[j]["engine"], "variant": cs[j]["variant"], "text": k,
+                         "conf": round(cs[j]["conf"], 3), "votes": round(score[j] / tot, 3) if tot else 0})
+    return best["text"], conf, best, distinct[:8]

@@ -1,0 +1,155 @@
+"""OCR engines. Each engine reads a picture of one cue (one to three lines) and returns its lines:
+[{"text", "conf" 0..1, "box": [x0, y0, x1, y1]}], top to bottom.
+
+- paddle: PaddleOCR models (PP-OCRv6 / v5) through RapidOCR + ONNX Runtime, inside the app. On Windows the
+  build ships onnxruntime-directml, so it runs on the graphics card with nothing to install.
+- surya: Surya OCR 0.17 (PyTorch) in its own Python, set up once from the preferences (rs/surya.py).
+  The only engine here that reads Hebrew."""
+import os, re, threading
+import numpy as np, cv2
+
+# UI language -> what each engine can do with it. paddle: (ocr_version, lang_type) or None
+LANGS = {
+    "auto": {"he": "אוטומטי: אנגלית, יפנית, סינית ושפות לטיניות", "paddle": ("PP-OCRv6", "ch")},
+    "en": {"he": "אנגלית", "paddle": ("PP-OCRv6", "en")},
+    "ja": {"he": "יפנית", "paddle": ("PP-OCRv6", "japan")},
+    "zh": {"he": "סינית", "paddle": ("PP-OCRv6", "ch")},
+    "latin": {"he": "שפות לטיניות (צרפתית, ספרדית, גרמנית...)", "paddle": ("PP-OCRv6", "latin")},
+    "ko": {"he": "קוריאנית", "paddle": ("PP-OCRv5", "korean")},
+    "ru": {"he": "רוסית ושפות קיריליות", "paddle": ("PP-OCRv5", "eslav")},
+    "ar": {"he": "ערבית", "paddle": ("PP-OCRv5", "arabic")},
+    "th": {"he": "תאית", "paddle": ("PP-OCRv5", "th")},
+    "el": {"he": "יוונית", "paddle": ("PP-OCRv5", "el")},
+    "hi": {"he": "הינדי", "paddle": ("PP-OCRv5", "devanagari")},
+    "he": {"he": "עברית (רק Surya)", "paddle": None},
+}
+RTL = re.compile(r"[֐-ࣿיִ-﷿ﹰ-ﻼ]")
+
+
+def models_dir():
+    base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.cache")
+    d = os.path.join(base, "Resub", "models")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def gpu_available():
+    if os.environ.get("RS_NO_GPU"):
+        return False
+    try:
+        import onnxruntime as ort
+        return "DmlExecutionProvider" in ort.get_available_providers()
+    except Exception:
+        return False
+
+
+class Paddle:
+    name = "paddle"
+    label = "PaddleOCR"
+
+    def __init__(self, lang="auto", quality="small", gpu=True):
+        spec = LANGS.get(lang, LANGS["auto"])["paddle"]
+        if spec is None:
+            raise ValueError("PaddleOCR does not read this language")
+        from rapidocr import RapidOCR
+        from rapidocr.utils.typings import OCRVersion, LangRec, LangDet, ModelType
+        ver, lt = spec
+        v = OCRVersion.PPOCRV6 if ver == "PP-OCRv6" else OCRVersion.PPOCRV5
+        mt = {"small": ModelType.SMALL, "medium": ModelType.MEDIUM}.get(quality, ModelType.SMALL) \
+            if ver == "PP-OCRv6" else ModelType.MOBILE
+        params = {"Global.log_level": "error", "Global.use_cls": False, "Global.text_score": 0.3,
+                  "Det.limit_type": "max", "Det.limit_side_len": 1280, "Det.box_thresh": 0.4,
+                  "Det.ocr_version": v, "Rec.ocr_version": v, "Det.model_type": mt, "Rec.model_type": mt,
+                  "Rec.lang_type": LangRec(lt)}
+        params["Det.lang_type"] = LangDet.CH
+        if ver == "PP-OCRv6":                    # one model reads all of them
+            params["Rec.lang_type"] = LangRec.CH
+        if not (ver == "PP-OCRv6" and mt == ModelType.SMALL):      # the small v6 models ship with the app
+            params["Global.model_root_dir"] = models_dir()
+        self.gpu = False
+        if gpu and gpu_available():
+            try:
+                p2 = dict(params, **{"EngineConfig.onnxruntime.use_dml": True})
+                self.eng = RapidOCR(params=p2)
+                self.gpu = True
+            except Exception:
+                self.eng = RapidOCR(params=params)
+        else:
+            self.eng = RapidOCR(params=params)
+        self.lock = threading.Lock()
+
+    def read(self, img):
+        with self.lock:
+            r = self.eng(img)
+        out = []
+        if r is None or r.boxes is None:
+            return out
+        for pts, t, s in zip(r.boxes, r.txts, r.scores):
+            pts = np.asarray(pts)
+            t = (t or "").strip()
+            if not t:
+                continue
+            out.append({"text": t, "conf": float(s), "box": [float(pts[:, 0].min()), float(pts[:, 1].min()),
+                                                              float(pts[:, 0].max()), float(pts[:, 1].max())]})
+        return lines(out)
+
+
+def lines(boxes):
+    """Pieces found on the same row become one line (left to right, or right to left for Hebrew/Arabic);
+    rows top to bottom."""
+    if not boxes:
+        return []
+    boxes = sorted(boxes, key=lambda b: (b["box"][1] + b["box"][3]) / 2)
+    rows = []
+    for b in boxes:
+        cy = (b["box"][1] + b["box"][3]) / 2; h = b["box"][3] - b["box"][1]
+        if rows:
+            r = rows[-1]
+            rcy = np.mean([(x["box"][1] + x["box"][3]) / 2 for x in r]); rh = np.mean([x["box"][3] - x["box"][1] for x in r])
+            if abs(cy - rcy) < 0.5 * max(h, rh):
+                r.append(b); continue
+        rows.append([b])
+    out = []
+    for r in rows:
+        rtl = sum(len(RTL.findall(x["text"])) for x in r) > sum(len(x["text"]) for x in r) / 3
+        r.sort(key=lambda x: -x["box"][0] if rtl else x["box"][0])
+        sep = "" if all(_cjk(x["text"]) for x in r) else " "
+        n = sum(len(x["text"]) for x in r) or 1
+        out.append({"text": sep.join(x["text"] for x in r),
+                    "conf": sum(x["conf"] * len(x["text"]) for x in r) / n,
+                    "box": [min(x["box"][0] for x in r), min(x["box"][1] for x in r),
+                            max(x["box"][2] for x in r), max(x["box"][3] for x in r)],
+                    "italic": any(x.get("italic") for x in r)})
+    return out
+
+
+def _cjk(t):
+    return bool(re.search(r"[぀-ヿ㐀-鿿가-힯]", t))
+
+
+ENGINES = {}
+_ELOCK = threading.Lock()
+
+
+def engine(name, lang="auto", quality="small", gpu=True):
+    """One loaded engine per (name, language) for the whole app."""
+    key = (name, lang, quality, gpu)
+    with _ELOCK:
+        if key not in ENGINES:
+            if name == "paddle":
+                ENGINES[key] = Paddle(lang, quality, gpu)
+            elif name == "surya":
+                from . import surya
+                ENGINES[key] = surya.Client()
+            else:
+                raise ValueError(name)
+        return ENGINES[key]
+
+
+def can_read(name, lang):
+    if name == "paddle":
+        return LANGS.get(lang, LANGS["auto"])["paddle"] is not None
+    if name == "surya":
+        from . import surya
+        return surya.ready()
+    return False

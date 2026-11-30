@@ -1,0 +1,50 @@
+"""Engine test on a generated clip (tests/make_clip.py): every cue found, frame-exact times, the right text,
+italic, colour and top position. usage: python tests/selftest.py [--he]  (--he needs Surya installed)"""
+import json, os, subprocess, sys, tempfile
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+from rs import project, pipeline, srt, vote  # noqa: E402
+
+he = "--he" in sys.argv
+tmp = tempfile.mkdtemp(prefix="resub_test_")
+os.environ["RS_HOME"] = tmp
+clip = os.path.join(tmp, "clip.mp4")
+subprocess.run([sys.executable, os.path.join(HERE, "make_clip.py"), clip] + (["--he"] if he else []), check=True)
+truth = json.load(open(os.path.splitext(clip)[0] + ".truth.json", encoding="utf-8"))
+d = project.open_video(clip)
+s = {"surya": he, "paddle": not he, "lang": "he" if he else "auto"}
+data = pipeline.run(d, s, stage=lambda n, a, b: print("##", n, flush=True))
+cues = data["cues"]
+for c in cues:
+    print(c["id"], c["pos"], c["a"], c["b"], repr(c["text"]), c["conf"], "italic" if c["italic"] else "", c["color"])
+bad = []
+for t in truth["cues"]:
+    m = [c for c in cues if c["pos"] == ("top" if t.get("top") else "bottom") and c["a"] <= (t["a"] + t["b"]) / 2 <= c["b"]]
+    if not m:
+        bad.append(f"missing: {t['text']!r}"); continue
+    c = m[0]
+    slack = (t.get("fade") or 0) + 1
+    if abs(c["a"] - t["a"]) > slack or abs(c["b"] - t["b"]) > 1:
+        bad.append(f"timing {t['text']!r}: {c['a']}-{c['b']} vs {t['a']}-{t['b']}")
+    if vote.sim(c["text"], t["text"]) < 0.9:
+        bad.append(f"text {c['text']!r} vs {t['text']!r}")
+    if t.get("italic") and not c["italic"]:
+        bad.append(f"not italic: {t['text']!r}")
+    if not t.get("italic") and c["italic"]:
+        bad.append(f"italic by mistake: {t['text']!r}")
+    if t.get("color"):
+        from rs import style
+        if not style.near(c["color"], t["color"], 70):
+            bad.append(f"colour {c['color']} vs {t['color']}")
+if len(cues) != len(truth["cues"]):
+    bad.append(f"{len(cues)} cues, expected {len(truth['cues'])}")
+out = srt.write(os.path.join(tmp, "out.srt"), cues)
+txt = open(out, encoding="utf-8-sig").read()
+print(txt)
+for need in (["{\\an8}"] + ([] if he else ["<i>", "<font color="])):
+    if need not in txt:
+        bad.append("srt lacks " + need)
+if bad:
+    print("FAIL:\n  " + "\n  ".join(bad))
+    sys.exit(1)
+print("SELFTEST OK")

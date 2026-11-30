@@ -1,0 +1,149 @@
+name: Build Windows app
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  # engine test with PaddleOCR on a generated clip
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt python-bidi
+      - name: FFmpeg
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip -OutFile ff.zip
+          Expand-Archive ff.zip -DestinationPath ff
+          New-Item -ItemType Directory -Force bin | Out-Null
+          Get-ChildItem ff -Recurse -Include ffmpeg.exe,ffprobe.exe | Copy-Item -Destination bin
+      - name: Self test
+        shell: pwsh
+        run: |
+          $env:FFMPEG="$PWD\bin\ffmpeg.exe"; $env:FFPROBE="$PWD\bin\ffprobe.exe"
+          python tests/selftest.py
+
+  # Surya (Hebrew) through the app's own installer code, on the CPU. Informative: does not block a release.
+  surya:
+    runs-on: windows-latest
+    continue-on-error: true
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt python-bidi
+      - name: FFmpeg
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip -OutFile ff.zip
+          Expand-Archive ff.zip -DestinationPath ff
+          New-Item -ItemType Directory -Force bin | Out-Null
+          Get-ChildItem ff -Recurse -Include ffmpeg.exe,ffprobe.exe | Copy-Item -Destination bin
+      - name: Install Surya (the app's installer)
+        run: python -c "from rs import surya; surya.install(); print(surya.status())"
+      - name: Hebrew self test
+        shell: pwsh
+        run: |
+          $env:FFMPEG="$PWD\bin\ffmpeg.exe"; $env:FFPROBE="$PWD\bin\ffprobe.exe"
+          python tests/selftest.py --he
+
+  win:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+          pip uninstall -y onnxruntime
+          pip install onnxruntime-directml   # same module, plus the graphics card (OCR on the GPU)
+          python -c "import onnxruntime as o; p=o.get_available_providers(); print(p); assert 'DmlExecutionProvider' in p"
+      - name: Version
+        shell: pwsh
+        run: Set-Content -Path rs/_version.py -Value "BUILD = ${{ github.run_number }}"
+      - name: FFmpeg
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip -OutFile ff.zip
+          Expand-Archive ff.zip -DestinationPath ff
+          New-Item -ItemType Directory -Force bin | Out-Null
+          Get-ChildItem ff -Recurse -Include ffmpeg.exe,ffprobe.exe | Copy-Item -Destination bin
+      - name: Package
+        run: >
+          pyinstaller --noconfirm --windowed --name Resub --icon assets/icon.ico --splash assets/splash.png
+          --add-data "rs/ui;rs/ui" --add-data "rs/surya_worker.py;rs"
+          --add-binary "bin/ffmpeg.exe;bin" --add-binary "bin/ffprobe.exe;bin"
+          --collect-all rapidocr --collect-all onnxruntime --collect-all omegaconf --collect-all shapely --collect-all pyclipper
+          --collect-all webview --hidden-import clr --collect-submodules rs
+          resub_app.py
+      - name: Exe smoke test (a whole run through the API)
+        shell: pwsh
+        run: |
+          pip install python-bidi
+          ./tests/exe_smoke.ps1
+      - name: Exe smoke test (window mode starts)
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "dist\Resub\Resub.exe" -PassThru
+          Start-Sleep 20
+          if ($p.HasExited) { Get-Content "$env:APPDATA\Resub\resub.log" -ErrorAction SilentlyContinue; throw "app exited" }
+          Invoke-RestMethod "http://127.0.0.1:8790/api/status" | Out-Null
+          Stop-Process -Id $p.Id -Force
+          Write-Host "WINDOW SMOKE OK"
+      - name: Manifest (lets the updater fetch only changed files)
+        run: python tools/manifest.py dist/Resub ${{ github.run_number }}
+      - name: Zip
+        shell: pwsh
+        run: Compress-Archive dist/Resub Resub-win64.zip
+      - name: Installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          & $iscc /DAppVer=${{ github.run_number }} installer.iss
+          Copy-Item dist/Resub-Setup.exe Resub-Setup.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Resub-win64
+          path: |
+            Resub-Setup.exe
+            Resub-win64.zip
+
+  release:
+    needs: [test, win]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Resub-win64
+      - name: Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: Resub build ${{ github.run_number }}
+          files: |
+            Resub-Setup.exe
+            Resub-win64.zip
+          make_latest: true

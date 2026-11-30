@@ -1,0 +1,16 @@
+# Resub - notes for Claude
+
+Resub turns burned-in (hardcoded) subtitles in a video into an SRT. Windows app in Retitle's design (Premiere-style
+panels, Premiere keys), private use. Engine: `rs/` (CLI `python -m rs ocr VIDEO`). App: `rs/app.py` + `rs/ui/index.html`
+(CSS copied from Retitle), packaged by `.github/workflows/build.yml` (PyInstaller, Windows, release per push to main,
+self-update from this public repo's releases - no token). `tests/selftest.py` must pass.
+
+Pipeline (rs/pipeline.py):
+1. scan.regions: OCR on ~48 frames -> bottom band (and top band when centred text keeps showing there), letter height, fill brightness. User-drawn regions (project "regions_locked") are kept.
+2. scan.scan: every frame, only the bands, small. Ink = bright pixels touching a dark outline/shadow, letter-sized pieces. Tracks use the "stable" ink (here and in the frame before) so a moving picture is not a change; starts are set back one frame for that. Frame exact.
+3. Reading: up to 3 frames per cue, each as is and as a cleaned black-on-white version; PaddleOCR (RapidOCR 3.10, PP-OCRv6 small ships inside; v5 language models / v6 medium download to %LOCALAPPDATA%/Resub/models; DirectML GPU via onnxruntime-directml) inline, Surya 0.17.1 in its own Python (rs/surya.py installs it with uv + torch cu126; rs/surya_worker.py over stdin/stdout) in one batch. Hebrew = Surya only.
+4. vote.decide: the reading most others agree with; agreement = confidence; < 0.8 = review.
+5. Same text back to back (picture moving behind) is merged; italic from stroke slant (style.italic), fill colour, top = {\an8}.
+
+Rules: user-facing text in Hebrew, hyphen not em dash, accessible UI (large text, labels, RTL, contrast, reduced motion).
+Surya weights are free for personal use only (fine: private use).

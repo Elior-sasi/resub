@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+build/
+dist/
+bin/
+rs/_version.py
+*.spec

@@ -1,0 +1,6 @@
+numpy
+opencv-python-headless
+pillow
+rapidocr==3.10.0
+onnxruntime
+pywebview
