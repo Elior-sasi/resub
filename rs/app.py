@@ -166,7 +166,7 @@ PLAYABLE_EXT = {".mp4", ".m4v", ".mov", ".webm"}
 def _audio_codec(path):
     try:
         out = subprocess.run([vio.FFPROBE, "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=codec_name",
-                              "-of", "csv=p=0", path], capture_output=True, text=True, **vio.NOWIN).stdout.strip()
+                              "-of", "csv=p=0", path], capture_output=True, text=True, encoding="utf-8", errors="replace", **vio.NOWIN).stdout.strip()
         return out or None
     except Exception:
         return None
@@ -203,7 +203,7 @@ def make_proxy(d):
                "-vf", f"scale={w}:-2", "-fps_mode", "passthrough", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
                "-g", "24", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-ac", "2", "-movflags", "+faststart", tmp]
         try:
-            pr = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, **vio.NOWIN)
+            pr = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace", **vio.NOWIN)
             dur = info.get("duration") or 1
             for line in pr.stdout:
                 if line.startswith("out_time_ms="):

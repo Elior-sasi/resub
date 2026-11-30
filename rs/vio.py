@@ -11,9 +11,13 @@ NOWIN = {"creationflags": 0x08000000} if os.name == "nt" else {}
 
 def probe(path):
     out = subprocess.run([FFPROBE, "-v", "error", "-print_format", "json", "-show_streams",
-                          "-show_format", path], capture_output=True, text=True, check=True, **NOWIN).stdout
+                          "-show_format", path], capture_output=True, text=True, encoding="utf-8", errors="replace", check=True, **NOWIN).stdout
+    if not out:
+        raise RuntimeError("ffprobe לא הצליח לקרוא את הקובץ: " + os.path.basename(path))
     d = json.loads(out)
-    v = next(s for s in d["streams"] if s["codec_type"] == "video")
+    v = next((s for s in d["streams"] if s["codec_type"] == "video"), None)
+    if v is None:
+        raise RuntimeError("אין וידאו בקובץ: " + os.path.basename(path))
     a = [s for s in d["streams"] if s["codec_type"] == "audio"]
     fps = Fraction(v.get("avg_frame_rate") or v["r_frame_rate"])
     if fps == 0:
@@ -117,9 +121,9 @@ def grab(path, f, info):
 def count_frames(path):
     """Number of video frames without decoding (packet count)."""
     out = subprocess.run([FFPROBE, "-v", "error", "-select_streams", "v:0", "-count_packets", "-show_entries",
-                          "stream=nb_read_packets", "-of", "csv=p=0", path], capture_output=True, text=True, **NOWIN).stdout
+                          "stream=nb_read_packets", "-of", "csv=p=0", path], capture_output=True, text=True, encoding="utf-8", errors="replace", **NOWIN).stdout
     try:
-        return int(out.strip().split(",")[0])
+        return int((out or "").strip().split(",")[0])
     except ValueError:
         return 0
 

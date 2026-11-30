@@ -53,7 +53,7 @@ def _get(url, dst, part=None):
 
 def _run(cmd, part=None, what=""):
     STATE["what"] = what
-    p = subprocess.run(cmd, capture_output=True, text=True, creationflags=NOWIN)
+    p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=NOWIN)
     if p.returncode != 0:
         raise RuntimeError((p.stderr or p.stdout or "").strip()[-400:])
     if part:
@@ -140,7 +140,7 @@ class Client:
     def __init__(self, timeout=600):
         self.lock = threading.Lock()
         self.p = subprocess.Popen([_py(), worker_path()], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                  stderr=subprocess.DEVNULL, text=True, encoding="utf-8", env=_env(),
+                                  stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace", env=_env(),
                                   creationflags=NOWIN, bufsize=1)
         first = self._line(timeout)
         if not first.get("ready"):

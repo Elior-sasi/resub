@@ -89,7 +89,9 @@ def draw(img, text, st, alpha):
 
 ff = os.environ.get("FFMPEG", "ffmpeg")
 p = subprocess.Popen([ff, "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-",
-                      "-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p", OUT], stdin=subprocess.PIPE)
+                      "-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p",
+                      "-metadata", "title=פרק 1 - 第1話 «test»",  # non-ASCII metadata: ffprobe's JSON must still be read
+                      OUT], stdin=subprocess.PIPE)
 for i in range(N):
     img = big[100 + i // 3:100 + i // 3 + H, 80 + i * 3:80 + i * 3 + W].copy()
     for a, b, text, st in CUES:

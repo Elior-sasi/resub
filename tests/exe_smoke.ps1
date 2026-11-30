@@ -1,11 +1,11 @@
-# Start the packaged app in server mode and drive a whole run through its HTTP API on a generated clip.
+﻿# Start the packaged app in server mode and drive a whole run through its HTTP API on a generated clip.
 $ErrorActionPreference = "Stop"
 $env:FFMPEG = "$PWD\bin\ffmpeg.exe"
-python tests/make_clip.py "$PWD\smoke.mp4"
+python tests/make_clip.py "$PWD\פרק_בדיקה.mp4"
 $p = Start-Process -FilePath "dist\Resub\Resub.exe" -ArgumentList "--server" -PassThru
 Start-Sleep 12
 $B = "http://127.0.0.1:8790"
-$v = ("$PWD\smoke.mp4" -replace '\\','/')
+$v = ("$PWD\פרק_בדיקה.mp4" -replace '\\','/')
 Invoke-RestMethod -Method Post "$B/api/open" -Body (@{path=$v} | ConvertTo-Json) -ContentType "application/json"
 Invoke-RestMethod -Method Post "$B/api/settings" -Body '{"settings":{"surya":false}}' -ContentType "application/json"
 Invoke-RestMethod -Method Post "$B/api/run" -Body '{"job":"run"}' -ContentType "application/json"
