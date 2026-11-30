@@ -23,7 +23,7 @@ def engines_for(s, log=print):
     names = []
     if s.get("paddle", True) and ocr.can_read("paddle", lang):
         names.append("paddle")
-    if s.get("tesseract", True) and ocr.can_read("tesseract", lang):
+    if s.get("tesseract", False) and ocr.can_read("tesseract", lang):
         names.append("tesseract")
     if s.get("surya", True):
         from . import surya
