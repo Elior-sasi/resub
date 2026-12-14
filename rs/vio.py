@@ -118,6 +118,28 @@ def grab(path, f, info):
     return np.frombuffer(r.stdout[:w * h * 3], np.uint8).reshape(h, w, 3).copy()
 
 
+def frame_times(path, fps):
+    """Presentation time of every frame (seconds from the start), from the packets - no decoding.
+    None when the frame rate is constant (then frame / fps is exact)."""
+    out = subprocess.run([FFPROBE, "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time",
+                          "-of", "csv=p=0", path], capture_output=True, text=True, encoding="utf-8", errors="replace", **NOWIN).stdout
+    ts = []
+    for ln in (out or "").splitlines():
+        try:
+            ts.append(float(ln.strip().strip(",")))
+        except ValueError:
+            pass
+    if len(ts) < 2:
+        return None
+    ts.sort()
+    t0 = ts[0]
+    ts = [t - t0 for t in ts]
+    step = 1.0 / fps
+    if all(abs((ts[i + 1] - ts[i]) - step) < 0.5 * step for i in range(len(ts) - 1)):
+        return None
+    return ts
+
+
 def count_frames(path):
     """Number of video frames without decoding (packet count)."""
     out = subprocess.run([FFPROBE, "-v", "error", "-select_streams", "v:0", "-count_packets", "-show_entries",

@@ -158,20 +158,81 @@ class Track:
         self.cur = None
         self.out = []
         self.prev_here = False
+        self.buf = {}                 # frame -> brightness of the band (the last ~24 frames), for fades
+        self.pending = []             # closed cues waiting for the frames after them (fade-out)
+        self.last_b = -1
+        self.k5 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
 
+    def keep(self, f, v):
+        self.buf[f] = v
+        self.buf.pop(f - 24, None)
+
+    def _contrast(self, f, M, ring):
+        v = self.buf.get(f)
+        if v is None:
+            return None
+        return float(v[M].mean()) - float(v[ring].mean())
+
+    def _fade(self, M, frames_in, frames_out, limit):
+        """Walk from the cue's edge outwards while the cue is still there, only fainter (fading in or out):
+        contrast of its letters against the ring around them between 25% and 90% of full, and falling."""
+        if M is None or M.sum() < 10:
+            return None
+        ring = cv2.dilate(M.astype(np.uint8), self.k5).astype(bool) & ~M
+        full = [c for c in (self._contrast(f, M, ring) for f in frames_in) if c is not None]
+        if not full:
+            return None
+        full = float(np.median(full))
+        if full < 20:
+            return None
+        edge, last = None, full
+        for f in frames_out:
+            if not limit(f):
+                break
+            c = self._contrast(f, M, ring)
+            if c is None or c < 0.25 * full or c > 0.9 * full or c > last * 1.05:
+                break
+            edge, last = f, c
+        return edge
     def _open(self, a, f, m, c):
         ys, xs = np.nonzero(m)
         self.cur = {"r": self.rid, "a": a, "ref": m, "refc": c, "last": f, "cnt": [(f, c)], "chg": 0, "chg_at": 0,
                     "chg_gap": False, "miss": 0, "box": [int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max())]}
 
+    def _fade_in(self, c):
+        """Frames before the start where the same cue was already there, fading in."""
+        c["sref"] = True
+        a = c["a"]
+        prev_b = self.last_b
+        e = self._fade(c["ref"], range(a + 2, min(c["last"], a + 8) + 1), range(a - 1, a - 9, -1), lambda f: f > prev_b)
+        if e is not None:
+            c["a"] = e
+
     def _close(self):
         c = self.cur; self.cur = None
         if c is None:
             return
+        if not c.get("sref"):
+            self._fade_in(c)
         c["b"] = c["last"]
         c["cnt"] = [(f, n) for f, n in c["cnt"] if f <= c["b"]]
         if c["b"] - c["a"] + 1 >= self.min_frames and c["cnt"] and max(n for _, n in c["cnt"]) >= self.present * 1.5:
+            self.pending.append(c)
+            self.last_b = c["b"]
+
+    def _settle(self, f, final=False):
+        """Cues whose 8 frames after the end are in: look for a fade-out there, then hand them out."""
+        keep = []
+        for c in self.pending:
+            if not final and f < c["b"] + 9:
+                keep.append(c); continue
+            nxt = self.cur["a"] if self.cur is not None and self.cur["a"] > c["b"] else 10 ** 12
+            b = c["b"]
+            e = self._fade(c["ref"], range(max(c["a"], b - 7), b - 1), range(b + 1, b + 9), lambda g: g < nxt)
+            if e is not None:
+                c["b"] = e
             self.out.append({k: c[k] for k in ("r", "a", "b", "cnt", "box")})
+        self.pending = keep
 
     def _grow(self, m):
         ys, xs = np.nonzero(m)
@@ -179,6 +240,10 @@ class Track:
         self.cur["box"] = [min(bx[0], int(xs.min())), min(bx[1], int(ys.min())), max(bx[2], int(xs.max())), max(bx[3], int(ys.max()))]
 
     def push(self, f, m):
+        if self.pending:
+            self._settle(f)
+        if self.cur is not None and not self.cur.get("sref") and f - self.cur["a"] >= 9:
+            self._fade_in(self.cur)
         c = int(m.sum())
         here = c >= self.present
         cur = self.cur
@@ -212,6 +277,7 @@ class Track:
     def end(self, f):
         if self.cur is not None:
             self._close()
+        self._settle(f, final=True)
 
 
 def plan(info, regions, aw=None):
@@ -283,7 +349,9 @@ def _run(video, vf, aw, rows, bands, tracks, N, prog, hw, f0=0, tick=None):
             y = 0
             for k, (t, b) in enumerate(zip(tracks, bands)):
                 h = b["y1"] - b["y0"]
-                m = t.ink.mask(img[y:y + h, b["x0"]:b["x1"]])
+                band = img[y:y + h, b["x0"]:b["x1"]]
+                t.keep(f, band.max(axis=2))
+                m = t.ink.mask(band)
                 t.push(f, m & prev[k] if prev[k] is not None else np.zeros_like(m))
                 prev[k] = m
                 y += h

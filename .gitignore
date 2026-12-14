@@ -6,3 +6,4 @@ bin/
 rs/_version.py
 *.spec
 assets/tessdata/
+assets/words/

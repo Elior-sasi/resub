@@ -482,10 +482,14 @@ textarea.cue:focus{border-color:var(--blue);outline:none}
       <div class="row2"><button class="mini" id="sy-i">התקן את Surya</button><button class="mini" id="sy-r" hidden>הסר</button></div>
       <label class="chk"><input type="checkbox" id="s-tess" aria-describedby="tess-d"> Tesseract - קול שלישי בעברית</label>
       <div id="tess-d" class="unit">מגיע עם התוכנה, כבוי כברירת מחדל. אפשר להדליק לפרק קשה - הוא מוסיף קול בהצבעה, אבל גם מסמן יותר כתוביות לבדיקה.</div>
+      <label class="chk"><input type="checkbox" id="s-claude" aria-describedby="cl-d"> Claude בודק את הכתוביות שסומנו לבדיקה</label>
+      <div id="cl-d" class="unit">רק הכתוביות שהמנועים לא הסכימו עליהן נשלחות, עם התמונה, מה שכל מנוע קרא והכתוביות שלפני ואחרי. סרט שלם עולה בדרך כלל כמה סנטים. צריך מפתח API מ-console.anthropic.com.</div>
+      <label for="s-ckey" class="unit">מפתח API של Claude</label><input type="password" id="s-ckey" dir="ltr" autocomplete="off" spellcheck="false" placeholder="sk-ant-...">
+      <label for="s-cmodel" class="unit">מודל</label><select id="s-cmodel"><option value="claude-sonnet-5-5">Sonnet 5.5 (מומלץ)</option><option value="claude-opus-5-5">Opus 5.5 - הכי מדויק, יקר יותר</option><option value="claude-haiku-5-5">Haiku 5.5 - הכי זול</option></select>
       <label class="chk"><input type="checkbox" id="s-vote" aria-describedby="vote-d"> הצבעת מנועים</label>
       <div id="vote-d" class="unit">כל מנוע קורא כל כתובית בחמישה פריימים, בשלוש גרסאות: כמו שהיא, נקייה (אותיות שחורות על לבן) ומוגדלת פי 2. הקריאה שרוב הקריאות מסכימות איתה נבחרת, ומה שאין עליו הסכמה מסומן לבדיקה.</div>
     </div>
-    <label for="s-quality">מודל PaddleOCR</label><select id="s-quality"><option value="small">רגיל (מגיע עם התוכנה)</option><option value="medium">גדול - מדויק יותר, איטי יותר (הורדה חד-פעמית)</option></select>
+    <label for="s-quality">מודל PaddleOCR</label><select id="s-quality"><option value="auto">אוטומטי: גדול על כרטיס המסך, רגיל על המעבד</option><option value="small">רגיל - מהיר</option><option value="medium">גדול - מדויק יותר (איטי מאוד בלי כרטיס מסך)</option></select>
     <label for="s-sens">רגישות</label><div><div class="range"><span class="unit">פחות</span><input type="range" id="s-sens" min="0" max="1" step="0.05" aria-describedby="sens-d"><span class="unit">יותר</span></div>
       <div id="sens-d" class="unit">יותר רגישות מוצאת כתוביות חלשות (צבעים כהים, שקיפות), אבל גם יותר רעש מהתמונה.</div></div>
     <label for="s-minf">משך מינימלי לכתובית (פריימים)</label><input type="number" id="s-minf" min="1" max="60" dir="ltr">
@@ -614,9 +618,9 @@ function renderInsp(){const box=$('#ec');box.replaceChildren();$('#insp-name').t
   ta.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();ta.blur()}else if(e.key==='Enter'&&e.ctrlKey){e.preventDefault();ta.blur();markNext()}});
   box.append(ta);
   if(c.cands&&c.cands.length>1){box.append(el('p',{class:'note',text:'מה כל מנוע קרא (לחיצה מכניסה לטקסט):'}));
-    const ul=el('ul',{class:'cands'});const EN={paddle:'PaddleOCR',surya:'Surya',tesseract:'Tesseract'},VA={o:'מקור',c:'נקי',u:'מוגדל'};
+    const ul=el('ul',{class:'cands'});const EN={paddle:'PaddleOCR',surya:'Surya',tesseract:'Tesseract',claude:'Claude',vote:'הצבעה לפי אותיות'},VA={o:'מקור',c:'נקי',u:'מוגדל'};
     for(const k of c.cands){ul.append(el('li',{},el('button',{class:'cand','aria-current':k.text===c.text?'true':'false',onclick:()=>{oneShot(()=>{c.text=k.text});renderInsp();renderList();updSubs()}},
-      el('span',{class:'ct',text:k.text,dir:'auto'}),el('span',{class:'cm',text:`${EN[k.engine]||k.engine} (${VA[k.variant]||k.variant}) · ${Math.round((k.votes||0)*100)}% מהקולות`}))))}
+      el('span',{class:'ct',text:k.text,dir:'auto'}),el('span',{class:'cm',text:k.engine==='claude'?`Claude${k.conf>=1?' (בטוח)':' (לא בטוח)'}`:k.engine==='vote'?EN.vote:`${EN[k.engine]||k.engine} (${VA[k.variant]||k.variant}) · ${Math.round((k.votes||0)*100)}% מהקולות`}))))}
     box.append(ul)}
   const g=el('details',{class:'grp',open:true},el('summary',{text:'זמנים'}));
   const trow=(lab,which)=>{const v=el('span',{class:'tcv',text:tc(c[which])});const nud=d=>oneShot(()=>{c[which]=clamp(c[which]+d,0,S.n-1);if(c.a>c.b){if(which==='a')c.b=c.a;else c.a=c.b}fix(c)})||renderAll();
@@ -634,7 +638,7 @@ function renderInsp(){const box=$('#ec');box.replaceChildren();$('#insp-name').t
   s.append(el('div',{class:'prop'},el('span',{class:'pl',text:'צבע'}),el('span',{class:'v'},sw,el('button',{class:'mini',text:'לבן',onclick:()=>{oneShot(()=>{c.color='#ffffff'});renderInsp();renderList();updSubs()}}),
     el('span',{class:'unit',text:hasCol?'ייכתב בקובץ לפי ההגדרה':'לבן - לא ייכתב'}))));
   box.append(s);
-  box.append(el('div',{class:'btns'},el('button',{class:'qbtn',onclick:()=>reocr([c.id]),text:'קרא שוב'}),el('button',{class:'qbtn',onclick:split,text:'פצל בסמן (Ctrl+K)'}),
+  box.append(el('div',{class:'btns'},el('button',{class:'qbtn',onclick:()=>reocr([c.id]),text:'קרא שוב'}),el('button',{class:'qbtn',onclick:()=>askClaude([c.id]),text:'שאל את Claude'}),el('button',{class:'qbtn',onclick:split,text:'פצל בסמן (Ctrl+K)'}),
     el('button',{class:'qbtn',onclick:mergeNext,text:'מזג עם הבאה (Shift+M)'}),el('button',{class:'qbtn',onclick:delSel,text:'מחק (Delete)'})))}
 
 // ================================================================ timeline
@@ -741,8 +745,9 @@ async function run(){if(!S.proj)return;if(S.cues.length&&!confirm('לזהות מ
   S.liveN=0;S.liveOrig={};S.liveV=-1;const r=await api('/api/run',{job:'run'});if(!r.ok)return say(r.error||'לא התחיל',true);
   S.cues=[];S.sel=null;S.undo=[];S.redo=[];renderAll()}
 async function reocr(ids){if(S.running)return say('אפשר לקרוא שוב אחרי שהזיהוי מסתיים',true);await flush();const r=await api('/api/run',{job:'reocr',ids});if(!r.ok)say(r.error||'לא התחיל',true)}
+async function askClaude(ids){if(S.running)return say('אפשר אחרי שהעבודה הנוכחית מסתיימת',true);await flush();const r=await api('/api/run',{job:'claude',ids});if(!r.ok)say(r.error||'לא התחיל',true)}
 async function exportSrt(ask){if(!S.proj)return;await flush();const r=await api('/api/export',{ask});if(r.ok)say('נשמר: '+r.path);else if(r.error)say(r.error,true)}
-const JOBN={run:'זיהוי כתוביות',reocr:'קריאה חוזרת',queue:'תור עבודה',update:'עדכון'};
+const JOBN={claude:'Claude בודק',run:'זיהוי כתוביות',reocr:'קריאה חוזרת',queue:'תור עבודה',update:'עדכון'};
 let lastLog=0;
 async function poll(){let s;try{s=await api('/api/status?f='+(document.hasFocus()&&!document.hidden?1:0))}catch(e){return}
   const was=S.running;S.running=s.running;S.job=s.job;showBusy(s);await pullLive(s);
@@ -767,6 +772,7 @@ function showLive(s){const L=s.live||{},fig=$('#busy-live');const on=s.running&&
     sub.textContent='התיבות הלבנות הן טקסט שנמצא בפריים'}
   else if(L.phase==='scan'){cnt.innerHTML=`סורק כל פריים: <bdi dir="ltr">${fmt(L.done)}</bdi> מתוך <bdi dir="ltr">${fmt(L.total)}</bdi>`;
     sub.textContent=`נמצאו עד עכשיו ${fmt(L.found)} כתוביות`+(L.fps?` · ${fmt(Math.round(L.fps))} פריימים בשנייה`:'')}
+  else if(L.phase==='claude'){cnt.textContent=`Claude בודק ${fmt(L.n)} כתוביות שסומנו לבדיקה`}
   else if(L.phase==='read'){cnt.innerHTML=`קורא את הטקסט: כתובית <bdi dir="ltr">${fmt(L.done)}</bdi> מתוך <bdi dir="ltr">${fmt(L.n)}</bdi>`;
     sub.textContent=`${fmt(L.ncues)} כתוביות מוכנות - אפשר כבר לבדוק אותן`}
   $('#busy-stg').hidden=!!cnt.textContent}
@@ -803,7 +809,7 @@ $('#qu-go').onclick=async()=>{const r=await api('/api/queue',{act:'start'});if(!
 let SET=null;
 async function openSettings(){const r=await api('/api/settings');SET=r;const s=r.settings;const L=$('#s-lang');L.replaceChildren();
   for(const[k,v]of Object.entries(r.langs))L.append(el('option',{value:k,text:v}));L.value=s.lang;
-  $('#s-paddle').checked=s.paddle;$('#s-tess').checked=!!s.tesseract;$('#s-surya').checked=s.surya;$('#s-vote').checked=s.vote;$('#s-quality').value=s.quality;$('#s-sens').value=s.sens;$('#s-minf').value=s.min_frames;
+  $('#s-paddle').checked=s.paddle;$('#s-claude').checked=!!s.claude;$('#s-ckey').value=s.claude_key||'';$('#s-cmodel').value=s.claude_model||'claude-sonnet-5-5';$('#s-tess').checked=!!s.tesseract;$('#s-surya').checked=s.surya;$('#s-vote').checked=s.vote;$('#s-quality').value=s.quality;$('#s-sens').value=s.sens;$('#s-minf').value=s.min_frames;
   $('#s-gpu').checked=s.gpu;$('#gpu-st').textContent=r.gpu?'(נמצא כרטיס מסך)':'(לא נמצא - רץ על המעבד)';$('#s-tags').checked=s.tags;$('#s-colour').value=s.colour;$('#s-rtl').checked=s.rtl_marks;$('#s-over').checked=s.overwrite;
   $('#s-notify').checked=s.notify;$('#s-max').value=s.open_maximized?'1':'0';$('#s-fs').value=String(s.ui_fs);suryaShow(r.surya);openDlg('#d-settings')}
 function suryaShow(sy){const st=$('#sy-st');$('#sy-i').hidden=sy.ready||sy.state==='installing';$('#sy-r').hidden=!sy.ready;
@@ -813,7 +819,7 @@ function suryaShow(sy){const st=$('#sy-st');$('#sy-i').hidden=sy.ready||sy.state
 $('#sy-i').onclick=async()=>{const r=await api('/api/surya',{act:'install'});suryaShow(r.surya)};
 $('#sy-r').onclick=async()=>{if(!confirm('להסיר את Surya מהמחשב?'))return;const r=await api('/api/surya',{act:'remove'});suryaShow(r.surya)};
 $('#nt-test').onclick=()=>api('/api/notify_test',{});
-$('#s-save').onclick=async()=>{const s={lang:$('#s-lang').value,paddle:$('#s-paddle').checked,tesseract:$('#s-tess').checked,surya:$('#s-surya').checked,vote:$('#s-vote').checked,quality:$('#s-quality').value,
+$('#s-save').onclick=async()=>{const s={lang:$('#s-lang').value,paddle:$('#s-paddle').checked,claude:$('#s-claude').checked,claude_key:$('#s-ckey').value.trim(),claude_model:$('#s-cmodel').value,tesseract:$('#s-tess').checked,surya:$('#s-surya').checked,vote:$('#s-vote').checked,quality:$('#s-quality').value,
   sens:+$('#s-sens').value,min_frames:+$('#s-minf').value||6,gpu:$('#s-gpu').checked,tags:$('#s-tags').checked,colour:$('#s-colour').value,rtl_marks:$('#s-rtl').checked,
   overwrite:$('#s-over').checked,notify:$('#s-notify').checked,open_maximized:$('#s-max').value==='1',ui_fs:+$('#s-fs').value};
   if(s.lang==='he'&&!(SET.surya.ready&&s.surya))say('עברית נקראת רק ב-Surya - התקן והפעל אותו',true);
@@ -833,7 +839,7 @@ const MENUS=[
    ['הצג את הווידאו בתיקייה','',()=>api('/api/reveal',{}),'p'],['-'],['סגור וידאו','Ctrl+W',async()=>{await flush();await api('/api/close',{});await reload()},'p']]],
  ['עריכה',[['בטל','Ctrl+Z',undo],['בצע שוב','Ctrl+Shift+Z',redo],['-'],['כתובית חדשה בסמן','Ctrl+Shift+N',newCue,'p'],['פצל בסמן','Ctrl+K',split,'s'],['מזג עם הבאה','Shift+M',mergeNext,'s'],['מחק כתובית','Delete',delSel,'s'],['נטוי','Ctrl+I',toggleItalic,'s'],
    ['-'],['סמן כנבדקה ועבור לבאה','Enter',markNext,'p'],['-'],['העדפות...','Ctrl+,',openSettings]]],
- ['זיהוי',[['זהה כתוביות','Ctrl+Enter',run,'p'],['קרא שוב את הכתובית','Ctrl+R',()=>S.sel!=null&&reocr([S.sel]),'s'],['קרא שוב את כל מה שלבדיקה','',()=>reocr(live().filter(c=>c.review&&!c.checked).map(c=>c.id)),'p'],
+ ['זיהוי',[['זהה כתוביות','Ctrl+Enter',run,'p'],['קרא שוב את הכתובית','Ctrl+R',()=>S.sel!=null&&reocr([S.sel]),'s'],['קרא שוב את כל מה שלבדיקה','',()=>reocr(live().filter(c=>c.review&&!c.checked).map(c=>c.id)),'p'],['Claude: בדוק את כל מה שלבדיקה','',()=>askClaude(live().filter(c=>c.review&&!c.checked).map(c=>c.id)),'p'],
    ['-'],['סמן התחלה לחיתוך','I',()=>setRange('in'),'p'],['סמן סוף לחיתוך','O',()=>setRange('out'),'p'],['נקה את החיתוך','Ctrl+Shift+X',()=>setRange('clear'),'p'],['-'],['אזורי הכתוביות','R',()=>regEdit(!S.regEdit),'p']]],
  ['עזרה',[['קיצורי מקלדת','F1',()=>openDlg('#d-help')],['יומן פעולות','',()=>{renderLog();openDlg('#d-log')}],['בדוק עדכונים','',()=>checkUpdate(true)]]]];
 const MB=$('#menubar'),MENU=$('#menu');let openIdx=-1;

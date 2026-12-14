@@ -62,3 +62,36 @@ def recent(n=12):
                     "n": len(c.get("cues", [])), "exists": os.path.exists(p.get("video") or "")})
     out.sort(key=lambda r: -r["t"])
     return out[:n]
+
+
+def timing(d):
+    """(a, b) frames -> (start, end) seconds. Variable frame rate videos use each frame's real time
+    (measured once and kept in the project)."""
+    pj = load(d)
+    info = pj["info"]
+    fps = info["fps_num"] / info["fps_den"]
+    if "vfr" not in pj:
+        ts = vio.frame_times(pj["video"], fps)
+        pj["vfr"] = ts is not None
+        if ts:
+            vio.save_json(os.path.join(d, "times.json"), ts)
+        save(d, pj)
+    ts = vio.load_json(os.path.join(d, "times.json")) if pj["vfr"] else None
+    if not ts:
+        return lambda a, b: (round(a / fps, 3), round((b + 1) / fps, 3))
+    step = (ts[-1] - ts[0]) / max(1, len(ts) - 1)
+
+    def f(a, b):
+        a = min(max(0, a), len(ts) - 1)
+        e = ts[b + 1] if b + 1 < len(ts) else ts[-1] + step
+        return round(ts[a], 3), round(e, 3)
+    return f
+
+
+def retime(d, cues):
+    """Times from frame numbers (after edits in the app, before writing the SRT)."""
+    tm = timing(d)
+    for c in cues:
+        if "a" in c and "b" in c:
+            c["start"], c["end"] = tm(c["a"], c["b"])
+    return cues

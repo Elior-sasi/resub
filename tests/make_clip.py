@@ -33,7 +33,7 @@ CUES = [  # start, end (frames, inclusive), text, style
     (176, 230, "We don't have much time.", {"color": "#ffe14d"}),
     (233, 280, "Then let's run.", {}),
     (290, 340, "どこへ行くの？", {"ja": True}),
-    (352, 400, "Together, always.", {"fade": 5}),
+    (352, 400, "Together, always.", {"fade": 5, "fadeout": 5}),
     (150, 260, "CENTRAL STATION", {"top": True}),
 ]
 
@@ -44,7 +44,7 @@ if HEB:
         (126, 170, "חכה לי!", {}),
         (176, 230, "אין לנו הרבה זמן.", {"color": "#ffe14d"}),
         (233, 280, "אז בוא נרוץ.", {}),
-        (352, 400, "ביחד, תמיד.", {"fade": 5}),
+        (352, 400, "ביחד, תמיד.", {"fade": 5, "fadeout": 5}),
         (150, 260, "תחנה מרכזית", {"top": True}),
     ]
     F_REG = font("arialbd.ttf", "DejaVuSans-Bold.ttf", "LiberationSans-Bold.ttf")
@@ -98,6 +98,9 @@ for i in range(N):
         if a <= i <= b:
             fade = st.get("fade", 0)
             alpha = min(1.0, (i - a + 1) / fade) if fade else 1.0
+            fo = st.get("fadeout", 0)
+            if fo:
+                alpha = min(alpha, (b - i + 1) / fo)
             img = draw(img, text, st, alpha)
     p.stdin.write(np.ascontiguousarray(img).tobytes())
 p.stdin.close(); p.wait()

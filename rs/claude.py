@@ -1,0 +1,132 @@
+"""Claude checks the cues the engines did not agree on: it gets the picture of the cue, what each engine
+read, and the cues before and after it (context), and writes the text. Claude API (an API key from
+console.anthropic.com); only cues marked for review are sent, so a film costs cents."""
+import base64, json, os, re, threading, time, urllib.request, urllib.error
+from concurrent.futures import ThreadPoolExecutor
+
+URL = "https://api.anthropic.com/v1/messages"
+VERSIONS = ("2026-10-21", "2023-06-01")
+MODEL = "claude-sonnet-5-5"
+LANG_NAME = {"he": "Hebrew", "ja": "Japanese", "en": "English", "zh": "Chinese", "ko": "Korean", "ru": "Russian",
+             "ar": "Arabic", "th": "Thai", "el": "Greek", "hi": "Hindi", "latin": "a Latin-script language"}
+
+
+class KeyError_(RuntimeError):
+    pass
+
+
+def _post(key, body, timeout=60):
+    data = json.dumps(body).encode()
+    last = None
+    for ver in VERSIONS:
+        req = urllib.request.Request(URL, data=data, method="POST", headers={
+            "x-api-key": key, "anthropic-version": ver, "content-type": "application/json"})
+        for attempt in range(4):
+            try:
+                with urllib.request.urlopen(req, timeout=timeout) as r:
+                    return json.loads(r.read().decode("utf-8"))
+            except urllib.error.HTTPError as e:
+                msg = e.read().decode("utf-8", "replace")[:300]
+                if e.code in (401, 403):
+                    raise KeyError_("מפתח ה-API של Claude לא תקין (" + str(e.code) + ")")
+                if e.code in (429, 500, 502, 503, 529):
+                    time.sleep(2 * (attempt + 1)); last = msg; continue
+                if e.code == 400 and "version" in msg.lower():
+                    last = msg; break                      # try the older API version
+                raise RuntimeError(f"Claude API {e.code}: {msg}")
+            except urllib.error.URLError as e:
+                last = str(e); time.sleep(2)
+    raise RuntimeError("Claude API לא זמין: " + str(last)[:200])
+
+
+def _prompt(c, before, after, lang):
+    cands = "\n".join(f"- {k['engine']}: {k['text']!r}" for k in (c.get("cands") or [])[:6] if k.get("engine") != "claude")
+    ctx = "\n".join(["Before:"] + [f"  {t!r}" for t in before] + ["After:"] + [f"  {t!r}" for t in after])
+    ln = LANG_NAME.get(lang, "")
+    return (
+        "The image is a burned-in subtitle cut from a video frame. Transcribe its text exactly"
+        + (f" (it is in {ln})" if ln else "") + ".\n"
+        "Rules: keep the line breaks as in the image; keep the punctuation and dialogue dashes as shown; "
+        "Hebrew/Arabic in logical order with punctuation at the end of the sentence; no niqqud; "
+        "do not translate, fix grammar or add words that are not in the image.\n"
+        f"OCR engines read:\n{cands or '- (nothing)'}\n"
+        f"Neighbouring subtitles, for context only:\n{ctx}\n"
+        'Answer with JSON only: {"text": "<the subtitle>", "sure": true or false}')
+
+
+def ask(key, img_path, c, before, after, lang, model=MODEL):
+    with open(img_path, "rb") as f:
+        b64 = base64.b64encode(f.read()).decode()
+    body = {"model": model, "max_tokens": 400, "messages": [{"role": "user", "content": [
+        {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": b64}},
+        {"type": "text", "text": _prompt(c, before, after, lang)}]}]}
+    r = _post(key, body)
+    txt = "".join(b.get("text", "") for b in r.get("content", []) if b.get("type") == "text")
+    m = re.search(r"\{.*\}", txt, re.S)
+    if not m:
+        return None
+    try:
+        j = json.loads(m.group(0))
+    except json.JSONDecodeError:
+        return None
+    return {"text": str(j.get("text") or "").strip(), "sure": bool(j.get("sure"))}
+
+
+def check(d, cues, s, log=print, prog=None, only=None):
+    """Send cues marked for review (or the ids in `only`) to Claude. Changes `cues` in place; returns how many
+    it changed."""
+    from . import vote
+    key = (s.get("claude_key") or "").strip()
+    if not key:
+        return 0
+    live = [c for c in cues if not c.get("deleted")]
+    idx = {id(c): n for n, c in enumerate(live)}
+    todo = [c for c in live if (c["id"] in only if only is not None else c.get("review") and not c.get("checked"))
+            and c.get("img") and os.path.exists(os.path.join(d, "crops", c["img"]))]
+    if not todo:
+        return 0
+    log(f"Claude בודק {len(todo)} כתוביות")
+    lang = s.get("lang", "auto")
+    model = s.get("claude_model") or MODEL
+    done = [0]; changed = [0]; err = []
+    lock = threading.Lock()
+
+    def one(c):
+        if err:
+            return
+        n = idx[id(c)]
+        before = [x["text"] for x in live[max(0, n - 2):n]]
+        after = [x["text"] for x in live[n + 1:n + 3]]
+        try:
+            r = ask(key, os.path.join(d, "crops", c["img"]), c, before, after, lang, model)
+        except KeyError_ as e:
+            err.append(str(e)); return
+        except Exception as e:
+            log(f"Claude: {e}"); r = None
+        with lock:
+            done[0] += 1
+            if prog:
+                prog(done[0] / len(todo))
+            if not r or not vote.key(r["text"]):
+                return
+            t = vote.clean(r["text"])
+            ocr = [k["text"] for k in (c.get("cands") or []) if k.get("engine") != "claude"]
+            close = max([vote.sim(t, o) for o in ocr] or [0])
+            c["cands"] = [{"engine": "claude", "variant": "", "text": t, "conf": 1.0 if r["sure"] else 0.7,
+                           "votes": round(close, 3)}] + [k for k in (c.get("cands") or []) if k.get("engine") != "claude"]
+            if close < 0.5:                      # far from everything the engines saw: do not trust it alone
+                return
+            if t != c["text"]:
+                changed[0] += 1
+            c["text"] = t
+            if r["sure"] and close >= 0.7:
+                c["review"] = False
+                c["conf"] = max(c.get("conf", 0), 0.9)
+            c["claude"] = True
+
+    with ThreadPoolExecutor(4) as ex:
+        list(ex.map(one, todo))
+    if err:
+        raise RuntimeError(err[0])
+    log(f"Claude תיקן {changed[0]} כתוביות, {sum(1 for c in todo if not c.get('review'))} כבר לא צריכות בדיקה")
+    return changed[0]

@@ -3,6 +3,7 @@ version and a sharpened 2x version, from up to five frames of the cue). The read
 also the cue's confidence - low confidence sends the cue to review."""
 import re, unicodedata
 from difflib import SequenceMatcher
+from . import words
 
 VARIANT_W = {"o": 1.0, "c": 0.9, "u": 1.0}
 ENGINE_W = {"paddle": 1.0, "surya": 1.0, "tesseract": 0.5}   # Tesseract is weaker: a tie-breaker
@@ -50,20 +51,79 @@ def sim(a, b):
     return SequenceMatcher(None, ka, kb, autojunk=False).ratio()
 
 
+def _w(c):
+    return VARIANT_W.get(c["variant"], 1.0) * ENGINE_W.get(c["engine"], 1.0) * max(0.05, c["conf"])
+
+
+def _dict_factor(text):
+    r = words.ratio(text)
+    return 1.0 if r is None else 0.7 + 0.6 * r            # all real words: x1.3; none: x0.7
+
+
+def rover(base, cands, weights):
+    """Character-level vote: every reading is lined up against `base`; at each place the letter (or the
+    missing/extra letters) most readings agree on wins. Each engine slipping on a different letter still
+    comes out right."""
+    n = len(base)
+    pos = [dict() for _ in range(n)]
+    gaps = [dict() for _ in range(n + 1)]
+    total = 0.0
+    for c, w in zip(cands, weights):
+        total += w
+        C = c["text"]
+        for tag, i1, i2, j1, j2 in SequenceMatcher(None, base, C, autojunk=False).get_opcodes():
+            if tag == "equal":
+                for k in range(i2 - i1):
+                    pos[i1 + k][base[i1 + k]] = pos[i1 + k].get(base[i1 + k], 0) + w
+            elif tag == "replace" and i2 - i1 == j2 - j1:
+                for k in range(i2 - i1):
+                    pos[i1 + k][C[j1 + k]] = pos[i1 + k].get(C[j1 + k], 0) + w
+            elif tag == "replace":
+                pos[i1][C[j1:j2]] = pos[i1].get(C[j1:j2], 0) + w
+                for k in range(i1 + 1, i2):
+                    pos[k][""] = pos[k].get("", 0) + w
+            elif tag == "delete":
+                for k in range(i1, i2):
+                    pos[k][""] = pos[k].get("", 0) + w
+            elif tag == "insert":
+                gaps[i1][C[j1:j2]] = gaps[i1].get(C[j1:j2], 0) + w
+    out = []
+    for i in range(n + 1):
+        g = gaps[i]
+        ins = sum(g.values())
+        if g and max(g.values()) > total - ins:
+            out.append(max(g, key=g.get))
+        if i < n and pos[i]:
+            out.append(max(pos[i], key=pos[i].get))
+    return re.sub(r" {2,}", " ", "".join(out)).strip()
+
+
 def decide(cands):
-    """cands: [{engine, variant, k (frame), text, conf}] -> (text, conf 0..1, best cand, distinct readings)."""
+    """cands: [{engine, variant, k (frame), text, conf}] -> (text, conf 0..1, best cand, distinct readings).
+    1. the reading closest to all the others (real words count extra), 2. letter by letter vote around it."""
     cs = [c for c in cands if key(c["text"])]
     if not cs:
         return "", 0.0, None, []
-    w = [VARIANT_W.get(c["variant"], 1.0) * ENGINE_W.get(c["engine"], 1.0) * max(0.05, c["conf"]) for c in cs]
+    w = [_w(c) * _dict_factor(c["text"]) for c in cs]
     S = [[1.0 if i == j else sim(a["text"], b["text"]) for j, b in enumerate(cs)] for i, a in enumerate(cs)]
     score = [sum(S[i][j] * w[j] for j in range(len(cs))) for i in range(len(cs))]
     i = max(range(len(cs)), key=lambda i: (score[i], w[i]))
     best = cs[i]
+    text = best["text"]
+    near = [j for j in range(len(cs)) if S[i][j] >= 0.6]
+    if len(near) >= 3:
+        r = rover(text, [cs[j] for j in near], [w[j] for j in near])
+        if r and r != text and sim(r, text) >= 0.8:
+            rb, rt = words.ratio(r), words.ratio(text)
+            if rb is None or rt is None or rb >= rt:
+                text = r
     tot = sum(w) + sum(0.6 for c in cands if not key(c["text"]))     # engines that read nothing count against
-    agree = score[i] / tot if tot else 0.0
+    agree = sum(sim(text, cs[j]["text"]) * w[j] for j in range(len(cs))) / tot if tot else 0.0
     conf = round(min(1.0, agree) * (0.5 + 0.5 * best["conf"]), 3)
     seen, distinct = set(), []
+    if text != best["text"]:
+        seen.add(text)
+        distinct.append({"engine": "vote", "variant": "", "text": text, "conf": conf, "votes": round(min(1.0, agree), 3)})
     for j in sorted(range(len(cs)), key=lambda j: -score[j]):
         k = cs[j]["text"]
         if k in seen:
@@ -71,4 +131,4 @@ def decide(cands):
         seen.add(k)
         distinct.append({"engine": cs[j]["engine"], "variant": cs[j]["variant"], "text": k,
                          "conf": round(cs[j]["conf"], 3), "votes": round(score[j] / tot, 3) if tot else 0})
-    return best["text"], conf, best, distinct[:8]
+    return text, conf, best, distinct[:8]

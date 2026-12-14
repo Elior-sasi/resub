@@ -25,6 +25,11 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt python-bidi
+      - name: Word lists (Hebrew + English)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force assets/words | Out-Null
+          foreach ($l in "he","en") { Invoke-WebRequest "https://raw.githubusercontent.com/hermitdave/FrequencyWords/master/content/2018/$l/${l}_50k.txt" -OutFile "assets/words/$l.txt" }
       - name: Tesseract models (Hebrew + English, best)
         shell: pwsh
         run: |
@@ -58,6 +63,11 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt python-bidi
+      - name: Word lists (Hebrew + English)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force assets/words | Out-Null
+          foreach ($l in "he","en") { Invoke-WebRequest "https://raw.githubusercontent.com/hermitdave/FrequencyWords/master/content/2018/$l/${l}_50k.txt" -OutFile "assets/words/$l.txt" }
       - name: Tesseract models (Hebrew + English, best)
         shell: pwsh
         run: |
@@ -93,9 +103,18 @@ jobs:
           pip uninstall -y onnxruntime
           pip install onnxruntime-directml   # same module, plus the graphics card (OCR on the GPU)
           python -c "import onnxruntime as o; p=o.get_available_providers(); print(p); assert 'DmlExecutionProvider' in p"
+      - name: PaddleOCR big models (shipped with the app)
+        run: >
+          python -c "from rapidocr import RapidOCR; from rapidocr.utils.typings import OCRVersion as V, ModelType as M, LangDet as D, LangRec as R;
+          RapidOCR(params={'Det.ocr_version': V.PPOCRV6, 'Rec.ocr_version': V.PPOCRV6, 'Det.model_type': M.MEDIUM, 'Rec.model_type': M.MEDIUM, 'Det.lang_type': D.CH, 'Rec.lang_type': R.CH}); print('medium ok')"
       - name: Version
         shell: pwsh
         run: Set-Content -Path rs/_version.py -Value "BUILD = ${{ github.run_number }}"
+      - name: Word lists (Hebrew + English)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force assets/words | Out-Null
+          foreach ($l in "he","en") { Invoke-WebRequest "https://raw.githubusercontent.com/hermitdave/FrequencyWords/master/content/2018/$l/${l}_50k.txt" -OutFile "assets/words/$l.txt" }
       - name: Tesseract models (Hebrew + English, best)
         shell: pwsh
         run: |
@@ -111,7 +130,7 @@ jobs:
       - name: Package
         run: >
           pyinstaller --noconfirm --windowed --name Resub --icon assets/icon.ico --splash assets/splash.png
-          --add-data "rs/ui;rs/ui" --add-data "rs/surya_worker.py;rs" --add-data "assets/tessdata;tessdata"
+          --add-data "rs/ui;rs/ui" --add-data "rs/surya_worker.py;rs" --add-data "assets/tessdata;tessdata" --add-data "assets/words;words"
           --add-binary "bin/ffmpeg.exe;bin" --add-binary "bin/ffprobe.exe;bin"
           --collect-all rapidocr --collect-all onnxruntime --collect-all omegaconf --collect-all shapely --collect-all pyclipper
           --collect-all webview --collect-all tesserocr --hidden-import clr --collect-submodules rs

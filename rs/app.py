@@ -8,9 +8,10 @@ from . import vio, project
 UI = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui")
 CFG_DIR = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~/.config"), "Resub")
 CFG = os.path.join(CFG_DIR, "settings.json")
-DEF = {"lang": "auto", "paddle": True, "surya": True, "vote": True, "quality": "small", "sens": 0.5, "min_frames": 6,
+DEF = {"lang": "auto", "paddle": True, "surya": True, "vote": True, "quality": "auto", "sens": 0.5, "min_frames": 6,
        "gpu": True, "tags": True, "colour": "minority", "rtl_marks": False, "overwrite": False, "notify": True,
-       "open_maximized": True, "ui_fs": 15, "auto_surya": False, "tesseract": False}
+       "open_maximized": True, "ui_fs": 15, "auto_surya": False, "tesseract": False,
+       "claude": False, "claude_key": "", "claude_model": "claude-sonnet-5-5"}
 STATE = {"proj": None, "job": None, "log": [], "running": False, "error": None, "progress": None, "stage": "",
          "t0": 0, "t1": 0, "cancel": False, "cancelled": False, "done_n": 0}
 RANGE = [0.0, 1.0]
@@ -120,8 +121,22 @@ def job_update():
     os._exit(0)
 
 
-JOBS = {"run": job_run, "reocr": job_reocr, "queue": job_queue, "update": job_update}
-JOB_HE = {"run": "זיהוי כתוביות", "reocr": "קריאה חוזרת", "queue": "תור עבודה", "update": "עדכון"}
+def job_claude():
+    from . import claude
+    d = STATE["proj"]
+    stage("Claude בודק", 0, 1)
+    s = settings()
+    if not s.get("claude_key"):
+        raise RuntimeError("אין מפתח API של Claude - הוסף אותו בהעדפות > מנועים")
+    with LOCK:
+        data = project.cues(d)
+    claude.check(d, data["cues"], s, log=log, prog=prog, only=ARGS.get("ids"))
+    with LOCK:
+        project.save_cues(d, data)
+
+
+JOBS = {"claude": job_claude, "run": job_run, "reocr": job_reocr, "queue": job_queue, "update": job_update}
+JOB_HE = {"claude": "Claude בודק", "run": "זיהוי כתוביות", "reocr": "קריאה חוזרת", "queue": "תור עבודה", "update": "עדכון"}
 
 
 def start(name, **args):
@@ -507,7 +522,7 @@ class H(BaseHTTPRequestHandler):
                         return self._send(200, {"ok": False})
                 else:
                     path = srt.out_path(p["video"], overwrite=True)
-            srt.write(path, cues, tags=s["tags"], colour=s["colour"], rtl_marks=s["rtl_marks"])
+            srt.write(path, project.retime(d, cues), tags=s["tags"], colour=s["colour"], rtl_marks=s["rtl_marks"])
             log("נשמר: " + path)
             return self._send(200, {"ok": True, "path": path})
         if u.path == "/api/reveal":

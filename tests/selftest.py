@@ -28,8 +28,7 @@ for t in truth["cues"]:
     if not m:
         bad.append(f"missing: {t['text']!r}"); continue
     c = m[0]
-    slack = (t.get("fade") or 0) + 1
-    if abs(c["a"] - t["a"]) > slack or abs(c["b"] - t["b"]) > 1:
+    if abs(c["a"] - t["a"]) > 1 or abs(c["b"] - t["b"]) > 1:      # fades too: within one frame
         bad.append(f"timing {t['text']!r}: {c['a']}-{c['b']} vs {t['a']}-{t['b']}")
     if vote.sim(c["text"], t["text"]) < 0.9:
         bad.append(f"text {c['text']!r} vs {t['text']!r}")

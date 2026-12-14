@@ -33,7 +33,7 @@ def cli():
     d = project.open_video(a.video)
     data = pipeline.run(d, s, stage=lambda n, x, y: print("##", n, flush=True))
     out = a.out or srt.out_path(a.video, overwrite=True)
-    srt.write(out, data["cues"], tags=s["tags"], colour=s["colour"], rtl_marks=s["rtl_marks"])
+    srt.write(out, project.retime(d, data["cues"]), tags=s["tags"], colour=s["colour"], rtl_marks=s["rtl_marks"])
     print("saved", out)
     if a.json:
         print(json.dumps(data["cues"], ensure_ascii=False))

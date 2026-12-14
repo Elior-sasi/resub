@@ -47,7 +47,7 @@ class Paddle:
     name = "paddle"
     label = "PaddleOCR"
 
-    def __init__(self, lang="auto", quality="small", gpu=True):
+    def __init__(self, lang="auto", quality="auto", gpu=True):
         spec = LANGS.get(lang, LANGS["auto"])["paddle"]
         if spec is None:
             raise ValueError("PaddleOCR does not read this language")
@@ -55,27 +55,32 @@ class Paddle:
         from rapidocr.utils.typings import OCRVersion, LangRec, LangDet, ModelType
         ver, lt = spec
         v = OCRVersion.PPOCRV6 if ver == "PP-OCRv6" else OCRVersion.PPOCRV5
+        use_gpu = bool(gpu and gpu_available())
+        if quality == "auto":                     # the big model is ~20x slower: only on the graphics card
+            quality = "medium" if use_gpu else "small"
         mt = {"small": ModelType.SMALL, "medium": ModelType.MEDIUM}.get(quality, ModelType.SMALL) \
             if ver == "PP-OCRv6" else ModelType.MOBILE
-        params = {"Global.log_level": "error", "Global.use_cls": False, "Global.text_score": 0.3,
-                  "Det.limit_type": "max", "Det.limit_side_len": 1280, "Det.box_thresh": 0.4,
-                  "Det.ocr_version": v, "Rec.ocr_version": v, "Det.model_type": mt, "Rec.model_type": mt,
-                  "Rec.lang_type": LangRec(lt)}
-        params["Det.lang_type"] = LangDet.CH
-        if ver == "PP-OCRv6":                    # one model reads all of them
-            params["Rec.lang_type"] = LangRec.CH
-        if not (ver == "PP-OCRv6" and mt == ModelType.SMALL):      # the small v6 models ship with the app
-            params["Global.model_root_dir"] = models_dir()
-        self.gpu = False
-        if gpu and gpu_available():
-            try:
-                p2 = dict(params, **{"EngineConfig.onnxruntime.use_dml": True})
-                self.eng = RapidOCR(params=p2)
-                self.gpu = True
-            except Exception:
-                self.eng = RapidOCR(params=params)
-        else:
-            self.eng = RapidOCR(params=params)
+        self.quality = quality if ver == "PP-OCRv6" else "mobile"
+
+        def params_for(mt):
+            p = {"Global.log_level": "error", "Global.use_cls": False, "Global.text_score": 0.3,
+                 "Det.limit_type": "max", "Det.limit_side_len": 1280, "Det.box_thresh": 0.4,
+                 "Det.ocr_version": v, "Rec.ocr_version": v, "Det.model_type": mt, "Rec.model_type": mt,
+                 "Rec.lang_type": LangRec(lt), "Det.lang_type": LangDet.CH}
+            if ver == "PP-OCRv6":                 # one model reads all of them; small and medium ship with the app
+                p["Rec.lang_type"] = LangRec.CH
+            else:
+                p["Global.model_root_dir"] = models_dir()
+            if use_gpu:
+                p["EngineConfig.onnxruntime.use_dml"] = True
+            return p
+        try:
+            self.eng = RapidOCR(params=params_for(mt))
+        except Exception:
+            if mt != ModelType.MEDIUM:
+                raise
+            self.eng = RapidOCR(params=params_for(ModelType.SMALL)); self.quality = "small"
+        self.gpu = use_gpu
         self.lock = threading.Lock()
 
     def read(self, img):
@@ -211,7 +216,7 @@ ENGINES = {}
 _ELOCK = threading.Lock()
 
 
-def engine(name, lang="auto", quality="small", gpu=True):
+def engine(name, lang="auto", quality="auto", gpu=True):
     """One loaded engine per (name, language) for the whole app."""
     key = (name, lang, quality, gpu)
     with _ELOCK:

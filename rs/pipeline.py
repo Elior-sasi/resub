@@ -4,8 +4,8 @@ import os, shutil, threading, time
 import numpy as np, cv2
 from . import vio, scan, ocr, vote, style, project
 
-DEFAULTS = {"lang": "auto", "paddle": True, "surya": True, "vote": True, "quality": "small", "sens": 0.5,
-            "min_frames": 6, "gpu": True, "picks": 5, "tesseract": False}
+DEFAULTS = {"lang": "auto", "paddle": True, "surya": True, "vote": True, "quality": "auto", "sens": 0.5,
+            "min_frames": 6, "gpu": True, "picks": 5, "tesseract": False, "claude": False, "claude_key": "", "claude_model": "claude-sonnet-5-5"}
 
 
 def _noop(*a, **k):
@@ -201,10 +201,11 @@ def run(d, s, log=print, prog=_noop, stage=_noop, live=None):
     names = engines_for(s, log)
     lang = s["lang"]
     fast = [n for n in names if n != "surya"]
-    det = ocr.engine("paddle", lang if ocr.can_read("paddle", lang) else "auto", "small", s["gpu"])
+    det = ocr.engine("paddle", lang if ocr.can_read("paddle", lang) else "auto", s["quality"], s["gpu"])
     eng = {n: ocr.engine(n, lang, s["quality"], s["gpu"]) for n in names}
     if "paddle" in eng:
-        log("PaddleOCR רץ על " + ("כרטיס המסך" if eng["paddle"].gpu else "המעבד"))
+        log("PaddleOCR רץ על " + ("כרטיס המסך" if eng["paddle"].gpu else "המעבד")
+            + (", מודל גדול" if eng["paddle"].quality == "medium" else ", מודל רגיל"))
     N = p.get("n_frames") or vio.count_frames(video) or int(info["duration"] * info["fps"])
     rng = p.get("range")
     if rng:
@@ -349,8 +350,13 @@ def run(d, s, log=print, prog=_noop, stage=_noop, live=None):
         flush_surya(force=True)
         shutil.rmtree(sdir, ignore_errors=True)
 
-    stage("מאחד ובודק", 0.97, 1.0)
+    stage("מאחד ובודק", 0.97, 0.98)
     cues = build(segs, regs, info, lang, d)
+    if s.get("claude") and s.get("claude_key"):
+        stage("Claude בודק את מה שסומן לבדיקה", 0.98, 1.0)
+        L.set(phase="claude", done=0, n=sum(1 for c in cues if c["review"]))
+        from . import claude
+        claude.check(d, cues, s, log=log, prog=prog)
     data = {"cues": cues, "made": time.time(), "settings": s, "engines": names, "frames": nf}
     project.save_cues(d, data)
     rv = sum(1 for c in cues if c["review"])
@@ -379,6 +385,7 @@ def _item(i, g, R):
 
 
 def build(segs, regs, info, lang, d):
+    tm = project.timing(d)
     R = {r["id"]: r for r in regs}
     fps = info["fps_num"] / info["fps_den"]
     items = [it for it in (_item(i, g, R) for i, g in enumerate(segs)) if it]
@@ -402,8 +409,7 @@ def build(segs, regs, info, lang, d):
     out = []
     for n, c in enumerate(merged, 1):
         c["id"] = n
-        c["start"] = round(c["a"] / fps, 3)
-        c["end"] = round((c["b"] + 1) / fps, 3)
+        c["start"], c["end"] = tm(c["a"], c["b"])
         c["review"] = c["conf"] < 0.8
         c["checked"] = False
         c.pop("raw", None)
@@ -469,6 +475,9 @@ def reocr(d, ids, s, log=print, prog=_noop):
         c.pop("_sv", None)
         if vote.key(text):
             c.update(text=text, conf=conf, cands=distinct, review=conf < 0.8, checked=False)
+    if s.get("claude") and s.get("claude_key"):
+        from . import claude
+        claude.check(d, data["cues"], s, log=log, only=[c["id"] for c in want if c.get("review")])
     project.save_cues(d, data)
     prog(1.0)
     return len(want)
