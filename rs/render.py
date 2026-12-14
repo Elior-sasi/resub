@@ -8,7 +8,7 @@ and laid over the letters found in the picture - the reading that covers them be
 import os, re, json
 import numpy as np, cv2
 from PIL import Image, ImageDraw, ImageFont, features
-from . import vio, vote, style as stylemod
+from . import vio, vote, words, style as stylemod
 
 HE = re.compile(r"[\u0590-\u05ff]")
 AR = re.compile(r"[\u0600-\u06ff]")
@@ -343,9 +343,16 @@ def refine(d, cues, st, log=print):
         c["cands"] = [k for k in c.get("cands") or [] if k.get("engine") != "render"] + \
             [{"engine": "render", "variant": "", "text": best, "conf": round(sc[best], 2),
               "votes": round((runner - sc[best]) / max(runner, 1e-6), 3)}]
-        if best != c["text"] and cur - sc[best] >= max(0.15, 0.1 * cur) and vote.sim(best, c["text"]) >= 0.6:
+        def real(t):                              # share of real words (None: cannot tell, e.g. Japanese)
+            return words.ratio(t)
+        rb, rc = real(best), real(c["text"])
+        better_words = rb is None or rc is None or rb >= rc
+        if best != c["text"] and cur - sc[best] >= max(0.15, 0.1 * cur) and vote.sim(best, c["text"]) >= 0.6 \
+                and better_words:
             c["text"] = best; changed += 1
-        if best == c["text"] and (runner - sc[best]) >= max(0.2, 0.15 * runner):
+        # only a clean win on a reading made of real words takes a cue off the review list
+        if best == c["text"] and (runner - sc[best]) >= max(0.2, 0.15 * runner) and (rb is None or rb == 1.0) \
+                and sc[best] <= 1.0:
             c["review"] = False; c["conf"] = max(c.get("conf", 0), 0.8); settled += 1
     if changed or settled:
         log(f"בדיקת הדפסה: {changed} כתוביות תוקנו, {settled} כבר לא צריכות בדיקה")

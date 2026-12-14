@@ -393,7 +393,7 @@ textarea.cue:focus{border-color:var(--blue);outline:none}
       <button class="mini" id="reg-done">סיום</button>
     </div>
     <figure id="busy-live" hidden aria-label="התצוגה החיה של הזיהוי"><img id="live-img" alt="הפריים שהזיהוי עובד עליו עכשיו">
-      <figcaption><span><b class="k1">■</b> אותיות שזוהו &nbsp; <b class="k2">▭</b> אזור הכתוביות &nbsp; <b class="k3">▭</b> הכתובית שנקראת</span></figcaption></figure>
+      <figcaption><span><b class="k1">■</b> מה שנספר כאותיות &nbsp; <b class="k2">▭</b> אזור הכתוביות &nbsp; <b class="k3">▭</b> הכתובית שנקראת</span></figcaption></figure>
     <div id="busy" role="region" aria-labelledby="busy-h" hidden>
       <h3><span id="busy-h">זיהוי</span><span class="left" id="busy-left"></span><span class="pct" id="busy-pct" aria-hidden="true"></span></h3>
       <p class="stg" id="busy-stg" aria-live="polite"></p>
@@ -492,6 +492,8 @@ textarea.cue:focus{border-color:var(--blue);outline:none}
     <label for="s-quality">מודל PaddleOCR</label><select id="s-quality"><option value="auto">אוטומטי: גדול על כרטיס המסך, רגיל על המעבד</option><option value="small">רגיל - מהיר</option><option value="medium">גדול - מדויק יותר (איטי מאוד בלי כרטיס מסך)</option></select>
     <label for="s-sens">רגישות</label><div><div class="range"><span class="unit">פחות</span><input type="range" id="s-sens" min="0" max="1" step="0.05" aria-describedby="sens-d"><span class="unit">יותר</span></div>
       <div id="sens-d" class="unit">יותר רגישות מוצאת כתוביות חלשות (צבעים כהים, שקיפות), אבל גם יותר רעש מהתמונה.</div></div>
+    <label for="s-colf">צבע הכתוביות</label><label class="chk"><input type="checkbox" id="s-colf" aria-describedby="colf-d"> להתעלם מבהירים בצבעים שהכתוביות לא מופיעות בהם</label>
+    <div></div><div id="colf-d" class="unit">הצבעים נלמדים מהפריימים לדוגמה. לבן, אפור וצהוב תמיד נספרים. לכבות אם כתוביות בצבע נדיר נעלמות.</div>
     <label for="s-minf">משך מינימלי לכתובית (פריימים)</label><input type="number" id="s-minf" min="1" max="60" dir="ltr">
     <label for="s-gpu">כרטיס מסך</label><label class="chk"><input type="checkbox" id="s-gpu"> להריץ את PaddleOCR על כרטיס המסך <span class="unit" id="gpu-st"></span></label>
     <span class="lbl" id="ex-l">קובץ ה-SRT</span>
@@ -809,7 +811,7 @@ $('#qu-go').onclick=async()=>{const r=await api('/api/queue',{act:'start'});if(!
 let SET=null;
 async function openSettings(){const r=await api('/api/settings');SET=r;const s=r.settings;const L=$('#s-lang');L.replaceChildren();
   for(const[k,v]of Object.entries(r.langs))L.append(el('option',{value:k,text:v}));L.value=s.lang;
-  $('#s-paddle').checked=s.paddle;$('#s-claude').checked=!!s.claude;$('#s-ckey').value=s.claude_key||'';$('#s-cmodel').value=s.claude_model||'claude-sonnet-5-5';$('#s-tess').checked=!!s.tesseract;$('#s-surya').checked=s.surya;$('#s-vote').checked=s.vote;$('#s-quality').value=s.quality;$('#s-sens').value=s.sens;$('#s-minf').value=s.min_frames;
+  $('#s-paddle').checked=s.paddle;$('#s-colf').checked=s.colour_filter!==false;$('#s-claude').checked=!!s.claude;$('#s-ckey').value=s.claude_key||'';$('#s-cmodel').value=s.claude_model||'claude-sonnet-5-5';$('#s-tess').checked=!!s.tesseract;$('#s-surya').checked=s.surya;$('#s-vote').checked=s.vote;$('#s-quality').value=s.quality;$('#s-sens').value=s.sens;$('#s-minf').value=s.min_frames;
   $('#s-gpu').checked=s.gpu;$('#gpu-st').textContent=r.gpu?'(נמצא כרטיס מסך)':'(לא נמצא - רץ על המעבד)';$('#s-tags').checked=s.tags;$('#s-colour').value=s.colour;$('#s-rtl').checked=s.rtl_marks;$('#s-over').checked=s.overwrite;
   $('#s-notify').checked=s.notify;$('#s-max').value=s.open_maximized?'1':'0';$('#s-fs').value=String(s.ui_fs);suryaShow(r.surya);openDlg('#d-settings')}
 function suryaShow(sy){const st=$('#sy-st');$('#sy-i').hidden=sy.ready||sy.state==='installing';$('#sy-r').hidden=!sy.ready;
@@ -819,7 +821,7 @@ function suryaShow(sy){const st=$('#sy-st');$('#sy-i').hidden=sy.ready||sy.state
 $('#sy-i').onclick=async()=>{const r=await api('/api/surya',{act:'install'});suryaShow(r.surya)};
 $('#sy-r').onclick=async()=>{if(!confirm('להסיר את Surya מהמחשב?'))return;const r=await api('/api/surya',{act:'remove'});suryaShow(r.surya)};
 $('#nt-test').onclick=()=>api('/api/notify_test',{});
-$('#s-save').onclick=async()=>{const s={lang:$('#s-lang').value,paddle:$('#s-paddle').checked,claude:$('#s-claude').checked,claude_key:$('#s-ckey').value.trim(),claude_model:$('#s-cmodel').value,tesseract:$('#s-tess').checked,surya:$('#s-surya').checked,vote:$('#s-vote').checked,quality:$('#s-quality').value,
+$('#s-save').onclick=async()=>{const s={lang:$('#s-lang').value,paddle:$('#s-paddle').checked,colour_filter:$('#s-colf').checked,claude:$('#s-claude').checked,claude_key:$('#s-ckey').value.trim(),claude_model:$('#s-cmodel').value,tesseract:$('#s-tess').checked,surya:$('#s-surya').checked,vote:$('#s-vote').checked,quality:$('#s-quality').value,
   sens:+$('#s-sens').value,min_frames:+$('#s-minf').value||6,gpu:$('#s-gpu').checked,tags:$('#s-tags').checked,colour:$('#s-colour').value,rtl_marks:$('#s-rtl').checked,
   overwrite:$('#s-over').checked,notify:$('#s-notify').checked,open_maximized:$('#s-max').value==='1',ui_fs:+$('#s-fs').value};
   if(s.lang==='he'&&!(SET.surya.ready&&s.surya))say('עברית נקראת רק ב-Surya - התקן והפעל אותו',true);

@@ -165,10 +165,13 @@ class Tesseract:
             g = cv2.resize(g, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
         if float(g.mean()) < 128:                 # dark picture: it reads dark text on light best
             g = 255 - g
+        pad = max(10, g.shape[0] // 4)            # and wants some room around the text
+        g = cv2.copyMakeBorder(g, pad, pad, pad, pad, cv2.BORDER_CONSTANT, value=int(np.median(g)))
         with self.lock:
             return lines(self._api(g) if self.api else self._exe(g))
 
     def _api(self, g):
+        # (boxes come back in the padded picture's pixels; only their order and size matter here)
         from PIL import Image
         T = self.tess
         self.api.SetImage(Image.fromarray(g))

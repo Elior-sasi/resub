@@ -43,9 +43,17 @@ def regions(video, info, eng, n=48, log=print, prog=None, any_text=False, rng=No
             x0, y0, x1, y1 = [int(v) for v in ln["box"]]
             crop = fr[max(0, y0):y1, max(0, x0):x1]
             v = float(np.percentile(crop.max(axis=2), 92)) if crop.size else 255
+            hue = None
+            if crop.size:
+                vv = crop.max(axis=2)
+                core = crop[vv >= np.percentile(vv, 85)]
+                if len(core):
+                    hsv = cv2.cvtColor(core.reshape(-1, 1, 3), cv2.COLOR_BGR2HSV).reshape(-1, 3)
+                    if np.median(hsv[:, 1]) >= 70:
+                        hue = int(np.median(hsv[:, 0]))
             pos = "bottom" if cy > 0.55 else "top" if cy < 0.33 else None
             if pos:
-                hits.append((pos, b, v, i))
+                hits.append((pos, b, v, i, hue))
         done += 1
         if prog:
             prog(done / len(idx))
@@ -64,14 +72,25 @@ def regions(video, info, eng, n=48, log=print, prog=None, any_text=False, rng=No
                 y0 = y1 - 2.4 * th
             else:
                 y1 = y0 + 2.4 * th
-        out.append({"id": pos, "pos": pos, "x0": 0.03, "x1": 0.97, "y0": max(0.0, y0), "y1": min(1.0, y1),
-                    "text_h": th, "v_fill": float(np.median([h[2] for h in hs])), "auto": True, "n": frames_with})
+        # as wide as the subtitles were seen, centred, with room for longer lines
+        half = max(0.5 - min(h[1][0] for h in hs), max(h[1][2] for h in hs) - 0.5) + 0.06
+        half = float(np.clip(half, 0.2, 0.48))
+        hues = [h[4] for h in hs if h[4] is not None]
+        keep = []
+        for hu in sorted(set(hues)):
+            if sum(1 for x in hues if min(abs(x - hu), 180 - abs(x - hu)) <= 8) >= 2 and \
+                    all(min(abs(k - hu), 180 - abs(k - hu)) > 8 for k in keep):
+                keep.append(hu)
+        out.append({"id": pos, "pos": pos, "x0": 0.5 - half, "x1": 0.5 + half, "y0": max(0.0, y0), "y1": min(1.0, y1),
+                    "text_h": th, "v_fill": float(np.median([h[2] for h in hs])), "hues": keep, "auto": True, "n": frames_with})
     if not any(r["pos"] == "bottom" for r in out):
         out.insert(0, {"id": "bottom", "pos": "bottom", "x0": 0.03, "x1": 0.97, "y0": 0.72, "y1": 0.97,
                        "text_h": 0.05, "v_fill": 235.0, "auto": False, "n": 0})
         log("לא נמצאו כתוביות בדגימה - אזור ברירת מחדל בתחתית המסך")
     for r in out:
-        log(f"אזור {'תחתון' if r['pos'] == 'bottom' else 'עליון'}: {round(r['y0'] * 100)}%-{round(r['y1'] * 100)}% מגובה המסך"
+        log(f"אזור {'תחתון' if r['pos'] == 'bottom' else 'עליון'}: {round(r['y0'] * 100)}%-{round(r['y1'] * 100)}% מגובה המסך, "
+            f"{round(r['x0'] * 100)}%-{round(r['x1'] * 100)}% מהרוחב"
+            + (f", כתוביות צבעוניות בגוון {r['hues']}" if r.get("hues") else "")
             + (f", נמצא ב-{r['n']} פריימים לדוגמה" if r["n"] else ""))
     return out
 
@@ -109,9 +128,11 @@ def _frames_scaled(video, info, idx, sw, sh):
 
 # ------------------------------------------------------------------ ink
 class Ink:
-    """Letter pixels of burned-in subtitles in one band: bright fill touching a dark edge, in letter-sized pieces."""
+    """Letter pixels of burned-in subtitles in one band: bright fill touching a dark edge, in letter-sized pieces,
+    in the subtitles' own colours (learned from the sample frames), sitting side by side in a row like letters
+    of a line - a lone bright edge in the picture is none of these."""
 
-    def __init__(self, text_h_px, v_fill, sens=0.5, dark=72):
+    def __init__(self, text_h_px, v_fill, sens=0.5, dark=72, hues=None, rows=True):
         self.th = max(6.0, float(text_h_px))
         # the fill threshold: a little under the subtitles' own brightness; lower with more sensitivity
         self.v_lo = float(np.clip(v_fill - 40 - 50 * sens, 110, 215))
@@ -119,13 +140,35 @@ class Ink:
         self.rad = max(2, int(round(0.16 * self.th)))
         self.k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * self.rad + 1, 2 * self.rad + 1))
         self.min_area = max(3, int(0.015 * self.th * self.th))
+        self.hues = None if hues is None else [int(h) for h in hues]
+        self.rows = rows
+        self.krow = np.ones((1, max(3, int(round(0.9 * self.th)))), np.uint8)
+        w = max(3, int(round(0.3 * self.th)))
+        self.kwide = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (w, w))
+
+    def _colour_ok(self, bgr):
+        """White/grey fill always; coloured fill only in a hue the subtitles were seen in (plus yellow)."""
+        hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
+        h, sat = hsv[..., 0], hsv[..., 1]
+        ok = sat < 70
+        for hue in self.hues + [28]:                        # 28 = yellow (OpenCV hue is 0..179)
+            dh = np.abs(h.astype(np.int16) - hue)
+            ok |= np.minimum(dh, 180 - dh) <= 10
+        return ok
 
     def mask(self, bgr):
         v = bgr.max(axis=2)
-        bright = (v >= self.v_lo).astype(np.uint8)
+        bright = v >= self.v_lo
+        if self.hues is not None:
+            bright &= self._colour_ok(bgr)
+        bright = bright.astype(np.uint8)
+        # letter strokes are thin: a wide bright area (a white wall or sky) next to the outline is not fill
+        wide = cv2.morphologyEx(bright, cv2.MORPH_OPEN, self.kwide)
+        if wide.any():
+            bright &= 1 - cv2.dilate(wide, self.k)
         dark = (v <= self.dark).astype(np.uint8)
         m = bright & cv2.dilate(dark, self.k)
-        n, lab, st, _ = cv2.connectedComponentsWithStats(m, connectivity=8)
+        n, lab, st, cen = cv2.connectedComponentsWithStats(m, connectivity=8)
         if n <= 1:
             return np.zeros(m.shape, bool)
         h, w, a = st[:, cv2.CC_STAT_HEIGHT], st[:, cv2.CC_STAT_WIDTH], st[:, cv2.CC_STAT_AREA]
@@ -133,7 +176,19 @@ class Ink:
         solid_ok = (fill < 0.92) | (w < 0.3 * self.th) | (h < 0.35 * self.th)     # I, l, 1, dots and dashes are solid
         ok = (h >= 0.12 * self.th) & (h <= 1.6 * self.th) & (w <= 3.5 * self.th) & (a >= self.min_area) & solid_ok
         ok[0] = False
-        return ok[lab]
+        out = ok[lab]
+        if self.rows and out.any():
+            # letters of a line: pieces close side by side. Join neighbours sideways; keep groups of 2+ pieces
+            chains = cv2.dilate(out.astype(np.uint8), self.krow)
+            nc, clab, cst, _ = cv2.connectedComponentsWithStats(chains, connectivity=8)
+            idx = np.nonzero(ok)[0]
+            cy = np.clip(cen[idx, 1].astype(int), 0, m.shape[0] - 1); cx = np.clip(cen[idx, 0].astype(int), 0, m.shape[1] - 1)
+            ch = clab[cy, cx]
+            cnt = np.bincount(ch[ch > 0], minlength=nc)
+            keep = (cnt >= 2) & (cst[:, cv2.CC_STAT_HEIGHT] <= 2.2 * self.th)
+            keep[0] = False
+            out &= keep[clab]
+        return out
 
 
 def _diff(a, b, k3):
@@ -160,6 +215,7 @@ class Track:
         self.prev_here = False
         self.buf = {}                 # frame -> brightness of the band (the last ~24 frames), for fades
         self.pending = []             # closed cues waiting for the frames after them (fade-out)
+        self.last = None
         self.last_b = -1
         self.k5 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
 
@@ -240,6 +296,7 @@ class Track:
         self.cur["box"] = [min(bx[0], int(xs.min())), min(bx[1], int(ys.min())), max(bx[2], int(xs.max())), max(bx[3], int(ys.max()))]
 
     def push(self, f, m):
+        self.last = m                  # what is counted now (the live view paints it)
         if self.pending:
             self._settle(f)
         if self.cur is not None and not self.cur.get("sref") and f - self.cur["a"] >= 9:
@@ -301,7 +358,8 @@ def scan(video, info, regions, opts=None, prog=None, n_frames=None, hw=True, rng
     s = aw / info["width"]
     tracks = []
     for r, b in zip(regions, bands):
-        ink = Ink(r["text_h"] * ah, r.get("v_fill", 235), o["sens"], o["dark"])
+        ink = Ink(r["text_h"] * ah, r.get("v_fill", 235), o["sens"], o["dark"],
+                  hues=r.get("hues", []) if o.get("colour", True) else None)
         tracks.append(Track(r["id"], ink, o["min_frames"], o["sens"]))
     crops = [f"[s{i}]crop={aw}:{b['y1'] - b['y0']}:0:{b['y0']}[c{i}]" for i, b in enumerate(bands)]
     if len(bands) == 1:
@@ -359,7 +417,8 @@ def _run(video, vf, aw, rows, bands, tracks, N, prog, hw, f0=0, tick=None):
             if prog and f % 50 == 0:
                 prog(min(0.999, (f - f0) / max(1, N)))
             if tick and f % 25 == 0:
-                tick(f, sum(len(t.out) + (t.cur is not None) for t in tracks))
+                tick(f, sum(len(t.out) + len(t.pending) + (t.cur is not None) for t in tracks),
+                     {"w": aw, "bands": [(b["x0"], b["y0"], b["x1"], b["y1"], t.last) for t, b in zip(tracks, bands)]})
     finally:
         p.stdout.close(); p.kill(); p.wait()
     return f

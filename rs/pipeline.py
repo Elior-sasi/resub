@@ -5,7 +5,8 @@ import numpy as np, cv2
 from . import vio, scan, ocr, vote, style, project
 
 DEFAULTS = {"lang": "auto", "paddle": True, "surya": True, "vote": True, "quality": "auto", "sens": 0.5,
-            "min_frames": 6, "gpu": True, "picks": 5, "tesseract": False, "claude": False, "claude_key": "", "claude_model": "claude-sonnet-5-5"}
+            "min_frames": 6, "gpu": True, "picks": 5, "tesseract": False, "claude": False, "claude_key": "", "claude_model": "claude-sonnet-5-5",
+            "colour_filter": True}
 
 
 def _noop(*a, **k):
@@ -63,8 +64,8 @@ def crop_box(g, reg, info):
     th = reg["text_h"] * H
     bx0, by0, bx1, by1 = g["band"]
     x0, y0, x1, y1 = g["box"]
-    X0 = int(max(0, (bx0 + x0) / s - 0.7 * th)); X1 = int(min(W, (bx0 + x1 + 1) / s + 0.7 * th))
-    Y0 = int(max(0, (by0 + y0) / s - 0.45 * th)); Y1 = int(min(H, (by0 + y1 + 1) / s + 0.45 * th))
+    X0 = int(max(0, (bx0 + x0) / s - 1.2 * th)); X1 = int(min(W, (bx0 + x1 + 1) / s + 1.2 * th))
+    Y0 = int(max(0, (by0 + y0) / s - 0.6 * th)); Y1 = int(min(H, (by0 + y1 + 1) / s + 0.6 * th))
     return X0, Y0, max(X0 + 8, X1), max(Y0 + 8, Y1)
 
 
@@ -104,7 +105,12 @@ def clean_variant(crop, ink, th, boxes=None):
 def save_mask(d, i, m, g):
     """The letters found, cut like the review picture - the print-check lays readings over it."""
     tx0, ty0, tx1, ty1 = g.get("tight") or (0, 0, m.shape[1], m.shape[0])
-    cv2.imwrite(os.path.join(d, "crops", f"m{i}.png"), m[max(0, ty0):ty1, max(0, tx0):tx1].astype(np.uint8) * 255)
+    out = np.zeros((ty1 - ty0, tx1 - tx0), np.uint8)          # same size as the review picture, even where
+    sy0, sx0 = max(0, ty0), max(0, tx0)                        # the picture reaches past the reading crop
+    sy1, sx1 = min(m.shape[0], ty1), min(m.shape[1], tx1)
+    if sy1 > sy0 and sx1 > sx0:
+        out[sy0 - ty0:sy1 - ty0, sx0 - tx0:sx1 - tx0] = m[sy0:sy1, sx0:sx1].astype(np.uint8) * 255
+    cv2.imwrite(os.path.join(d, "crops", f"m{i}.png"), out)
 
 
 def upscaled(crop):
@@ -130,6 +136,7 @@ class Live:
         self.box, self.video, self.info, self.regs = box, video, info, regs
         self.sens = sens
         self.t_img = 0.0
+        self.snap = None
         self.stop = threading.Event()
         self.th = None
         if box is not None:
@@ -139,29 +146,41 @@ class Live:
         if self.box is not None:
             self.box.update(**kw)
 
-    def _paint(self, fr, boxes=()):
-        """Frame at 960 wide: subtitle areas framed, the letters found in cyan, cue boxes in white."""
+    def _paint(self, fr, boxes=(), masks=(), snap=None):
+        """Frame at 960 wide: subtitle areas framed, in cyan exactly the letters the program counts (the
+        scan's own masks, not a new guess), the cue being read in white."""
         H, W = fr.shape[:2]
         s = min(1.0, 960 / W)
         img = cv2.resize(fr, (int(W * s), int(H * s)), interpolation=cv2.INTER_AREA) if s < 1 else fr.copy()
         h, w = img.shape[:2]
+
+        def paint(mask, x, y, sx, sy):
+            if mask is None or not mask.any():
+                return
+            mw, mh = max(1, int(round(mask.shape[1] * sx))), max(1, int(round(mask.shape[0] * sy)))
+            mm = cv2.resize(mask.astype(np.uint8), (mw, mh), interpolation=cv2.INTER_NEAREST).astype(bool)
+            x, y = int(round(x)), int(round(y))
+            mm = mm[:max(0, h - y), :max(0, w - x)]
+            img[y:y + mm.shape[0], x:x + mm.shape[1]][mm] = (255, 220, 0)
+        if snap:
+            ps = w / snap["w"]
+            for x0, y0, x1, y1, m in snap["bands"]:
+                paint(m, x0 * ps, y0 * ps, ps, ps)
+        for X0, Y0, m in masks:
+            paint(m, X0 * s, Y0 * s, s, s)
         for r in self.regs:
             x0, y0, x1, y1 = int(r["x0"] * w), int(r["y0"] * h), int(r["x1"] * w), int(r["y1"] * h)
-            ink = scan.Ink(r["text_h"] * h, r.get("v_fill", 235), self.sens)
-            band = img[y0:y1, x0:x1]
-            m = ink.mask(band)
-            band[m] = (255, 220, 0)
             cv2.rectangle(img, (x0, y0), (x1 - 1, y1 - 1), (102, 209, 255) if r["pos"] == "bottom" else (255, 197, 142), 2)
         for b in boxes:
             cv2.rectangle(img, (int(b[0] * s), int(b[1] * s)), (int(b[2] * s), int(b[3] * s)), (255, 255, 255), 2)
         return cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 80])[1].tobytes()
 
-    def frame(self, fr, boxes=(), force=False):
+    def frame(self, fr, boxes=(), force=False, masks=()):
         """A frame we already have (sampling and reading stages)."""
         if self.box is None or (time.time() - self.t_img < 0.5 and not force):
             return
         self.t_img = time.time()
-        self.box["img"] = self._paint(fr, boxes); self.box["v"] += 1
+        self.box["img"] = self._paint(fr, boxes, masks); self.box["v"] += 1
 
     def start_scan_preview(self):
         """While the scan runs (bands only, small), a side thread shows the whole current frame."""
@@ -178,7 +197,7 @@ class Live:
                 try:
                     fr = vio.grab(self.video, f, self.info)
                     if fr is not None and not self.stop.is_set():
-                        self.box["img"] = self._paint(fr); self.box["v"] += 1
+                        self.box["img"] = self._paint(fr, snap=self.snap); self.box["v"] += 1
                 except Exception:
                     pass
         self.stop.clear()
@@ -240,7 +259,8 @@ def run(d, s, log=print, prog=_noop, stage=_noop, live=None):
     total = (rng[1] - rng[0] + 1) if rng else N
     t_scan = time.time()
 
-    def tick(f, found):
+    def tick(f, found, snap=None):
+        L.snap = snap
         el = max(0.001, time.time() - t_scan)
         L.set(frame=f, found=found, fps=round((f - A0) / el, 1), done=f - A0)
 
@@ -251,7 +271,8 @@ def run(d, s, log=print, prog=_noop, stage=_noop, live=None):
         fps = info["fps_num"] / info["fps_den"]
         log(f"רק הטווח שסימנת: {vio_tc(rng[0], fps)} עד {vio_tc(rng[1], fps)}")
     try:
-        segs, end = scan.scan(video, info, regs, {"sens": s["sens"], "min_frames": s["min_frames"]}, prog=prog,
+        segs, end = scan.scan(video, info, regs, {"sens": s["sens"], "min_frames": s["min_frames"],
+                                                  "colour": s.get("colour_filter", True)}, prog=prog,
                               n_frames=N, rng=rng, tick=tick)
     finally:
         L.stop_preview()
@@ -305,11 +326,12 @@ def run(d, s, log=print, prog=_noop, stage=_noop, live=None):
             g = segs[i]; reg = R[g["r"]]
             th = reg["text_h"] * H
             if g["r"] not in inks:
-                inks[g["r"]] = scan.Ink(th, reg.get("v_fill", 235), s["sens"])
+                inks[g["r"]] = scan.Ink(th, reg.get("v_fill", 235), s["sens"],
+                                        hues=reg.get("hues", []) if s.get("colour_filter", True) else None)
             X0, Y0, X1, Y1 = crop_box(g, reg, info)
             crop = np.ascontiguousarray(fr[Y0:Y1, X0:X1])
             L.set(frame=f)
-            L.frame(fr, [(X0, Y0, X1, Y1)])
+            m = None
             boxes = None
             for n in fast:
                 lines = eng[n].read(crop)
@@ -345,6 +367,7 @@ def run(d, s, log=print, prog=_noop, stage=_noop, live=None):
                 _, m = clean_variant(crop, inks[g["r"]], th, boxes)
                 g["shear"] = style.italic(m); g["color"] = style.colour(crop, m)
                 save_mask(d, i, m, g)
+            L.frame(fr, [(X0, Y0, X1, Y1)], masks=[(X0, Y0, m)] if m is not None else ())
             g["left"] -= 1
             if g["left"] == 0:
                 if "surya" in names:
@@ -467,7 +490,8 @@ def reocr(d, ids, s, log=print, prog=_noop):
                                     "conf": sum(l["conf"] for l in lines) / len(lines) if lines else 0.0})
                 boxes = boxes or [ln["box"] for ln in lines]
                 if s["vote"]:
-                    cv_img, _ = clean_variant(crop, scan.Ink(th, reg.get("v_fill", 235), s["sens"]), th, boxes)
+                    cv_img, _ = clean_variant(crop, scan.Ink(th, reg.get("v_fill", 235), s["sens"],
+                                              hues=reg.get("hues", []) if s.get("colour_filter", True) else None), th, boxes)
                     for v, img in (("c", cv_img), ("u", upscaled(crop))):
                         l2 = eng[n].read(img)
                         c["_cands"].append({"engine": n, "variant": v, "k": k, "text": _text(l2),
