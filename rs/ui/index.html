@@ -763,7 +763,9 @@ const fmt=n=>(n||0).toLocaleString('en-US');
 function showLive(s){const L=s.live||{},fig=$('#busy-live');const on=s.running&&(s.job==='run'||s.job==='queue')&&L.v>0;
   fig.hidden=!on;if(on&&L.v!==S.liveV){S.liveV=L.v;$('#live-img').src='/api/live.jpg?v='+L.v}
   const cnt=$('#busy-cnt'),sub=$('#busy-sub');cnt.textContent='';sub.textContent='';if(!s.running)return;
-  if(L.phase==='scan'){cnt.innerHTML=`סורק כל פריים: <bdi dir="ltr">${fmt(L.done)}</bdi> מתוך <bdi dir="ltr">${fmt(L.total)}</bdi>`;
+  if(L.phase==='regions'){cnt.innerHTML=`מחפש איפה הכתוביות: פריים לדוגמה <bdi dir="ltr">${fmt(L.done)}</bdi> מתוך <bdi dir="ltr">${fmt(L.total)}</bdi>`;
+    sub.textContent='התיבות הלבנות הן טקסט שנמצא בפריים'}
+  else if(L.phase==='scan'){cnt.innerHTML=`סורק כל פריים: <bdi dir="ltr">${fmt(L.done)}</bdi> מתוך <bdi dir="ltr">${fmt(L.total)}</bdi>`;
     sub.textContent=`נמצאו עד עכשיו ${fmt(L.found)} כתוביות`+(L.fps?` · ${fmt(Math.round(L.fps))} פריימים בשנייה`:'')}
   else if(L.phase==='read'){cnt.innerHTML=`קורא את הטקסט: כתובית <bdi dir="ltr">${fmt(L.done)}</bdi> מתוך <bdi dir="ltr">${fmt(L.n)}</bdi>`;
     sub.textContent=`${fmt(L.ncues)} כתוביות מוכנות - אפשר כבר לבדוק אותן`}
@@ -780,7 +782,7 @@ function applyLiveEdits(){const F=['text','checked','italic','pos','r','color','
 function showBusy(s){showLive(s);const b=$('#busy');if(!s.running){b.hidden=true;return}b.hidden=false;$('#busy-h').textContent=JOBN[s.job]||s.job;
   $('#busy-stg').textContent=s.stage||'';const bar=$('#busy-bar'),p=s.progress;
   if(p!=null){bar.value=p;$('#busy-pct').textContent=Math.floor(p*100)+'%'}else{bar.removeAttribute('value');$('#busy-pct').textContent=''}
-  const left=p>0.03&&s.elapsed>5?s.elapsed/p*(1-p):null;$('#busy-left').textContent=left!=null?'נותרו '+mmss(left):'מחשב זמן...';$('#busy-time').textContent='עברו '+mmss(s.elapsed)}
+  const ph=(s.live||{}).phase;const left=p>0.05&&s.elapsed>5&&ph!=='regions'?s.elapsed/p*(1-p):null;$('#busy-left').textContent=left!=null?'נותרו '+mmss(left):'מחשב זמן...';$('#busy-time').textContent='עברו '+mmss(s.elapsed)}
 $('#busy-cancel').onclick=()=>api('/api/cancel',{});
 function renderLog(L){$('#logbox').textContent=(L||S.log||[]).join('\n')}
 

@@ -150,9 +150,9 @@ class Live:
             cv2.rectangle(img, (int(b[0] * s), int(b[1] * s)), (int(b[2] * s), int(b[3] * s)), (255, 255, 255), 2)
         return cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 80])[1].tobytes()
 
-    def frame(self, fr, boxes=()):
-        """A frame we already have (reading stage)."""
-        if self.box is None or time.time() - self.t_img < 0.5:
+    def frame(self, fr, boxes=(), force=False):
+        """A frame we already have (sampling and reading stages)."""
+        if self.box is None or (time.time() - self.t_img < 0.5 and not force):
             return
         self.t_img = time.time()
         self.box["img"] = self._paint(fr, boxes); self.box["v"] += 1
@@ -205,7 +205,7 @@ def run(d, s, log=print, prog=_noop, stage=_noop, live=None):
     eng = {n: ocr.engine(n, lang, s["quality"], s["gpu"]) for n in names}
     if "paddle" in eng:
         log("PaddleOCR רץ על " + ("כרטיס המסך" if eng["paddle"].gpu else "המעבד"))
-    N = vio.count_frames(video) or int(info["duration"] * info["fps"])
+    N = p.get("n_frames") or vio.count_frames(video) or int(info["duration"] * info["fps"])
     rng = p.get("range")
     if rng:
         rng = [max(0, int(rng[0])), min(N - 1, int(rng[1]))]
@@ -213,16 +213,21 @@ def run(d, s, log=print, prog=_noop, stage=_noop, live=None):
             rng = None
     t0 = time.time()
 
-    stage("מאתר את אזור הכתוביות", 0.0, 0.06)
+    stage("מאתר את אזור הכתוביות", 0.0, 0.03)
+    L = Live(live, video, info, [], s["sens"])
     regs = p.get("regions")
     if not regs or all(r.get("auto") for r in regs) and not p.get("regions_locked"):
-        regs = scan.regions(video, info, det, log=log, prog=prog, any_text=not ocr.can_read("paddle", lang), rng=rng)
+        def sample(k, n, fr, boxes):
+            L.set(phase="regions", done=k + 1, total=n)
+            L.frame(fr, boxes, force=True)
+        regs = scan.regions(video, info, det, log=log, prog=prog, any_text=not ocr.can_read("paddle", lang), rng=rng,
+                            N=N, on_sample=sample)
         p["regions"] = regs; project.save(d, p)
     else:
         log("משתמש באזורים שסימנת")
     R = {r["id"]: r for r in regs}
 
-    L = Live(live, video, info, regs, s["sens"])
+    L.regs = regs
     fps = info["fps_num"] / info["fps_den"]
     A0 = rng[0] if rng else 0
     total = (rng[1] - rng[0] + 1) if rng else N
@@ -232,7 +237,7 @@ def run(d, s, log=print, prog=_noop, stage=_noop, live=None):
         el = max(0.001, time.time() - t_scan)
         L.set(frame=f, found=found, fps=round((f - A0) / el, 1), done=f - A0)
 
-    stage("סורק כל פריים", 0.06, 0.42)
+    stage("סורק כל פריים", 0.03, 0.42)
     L.set(phase="scan", total=total, frame=A0, done=0)
     L.start_scan_preview()
     if rng:

@@ -17,19 +17,22 @@ def _norm_box(b, w, h):
     return [b[0] / w, b[1] / h, b[2] / w, b[3] / h]
 
 
-def regions(video, info, eng, n=48, log=print, prog=None, any_text=False, rng=None):
+def regions(video, info, eng, n=48, log=print, prog=None, any_text=False, rng=None, N=None, on_sample=None):
     """Sample frames, OCR them, and find the bands where centred text keeps showing up.
     any_text: the engine cannot read this language (Hebrew) - its boxes still say where text is."""
     W, H = info["width"], info["height"]
-    N = max(1, vio.count_frames(video) or int(info["duration"] * info["fps"]))
+    N = max(1, N or vio.count_frames(video) or int(info["duration"] * info["fps"]))
     A, B = rng if rng else (0, N - 1)                  # only inside the marked range
     L = max(1, B - A + 1)
     idx = sorted(set(A + int(L * (0.04 + 0.92 * k / max(1, n - 1))) for k in range(n)))
     sw = min(W, 1280); sh = int(round(H * sw / W / 2)) * 2
     hits = []                            # (pos, box norm, v_fill)
     done = 0
-    for i, fr in _frames_scaled(video, info, idx, sw, sh):
-        for ln in eng.read(fr):
+    for i, fr in _frames_seek(video, info, idx, sw, sh):
+        lines_ = eng.read(fr)
+        if on_sample:
+            on_sample(done, len(idx), fr, [ln["box"] for ln in lines_])
+        for ln in lines_:
             t = ln["text"].strip()
             if (ln["conf"] < 0.75 or len(t) < 2) and not any_text:
                 continue
@@ -71,6 +74,18 @@ def regions(video, info, eng, n=48, log=print, prog=None, any_text=False, rng=No
         log(f"אזור {'תחתון' if r['pos'] == 'bottom' else 'עליון'}: {round(r['y0'] * 100)}%-{round(r['y1'] * 100)}% מגובה המסך"
             + (f", נמצא ב-{r['n']} פריימים לדוגמה" if r["n"] else ""))
     return out
+
+
+def _frames_seek(video, info, idx, sw, sh):
+    """The sample frames by seeking to each one (a long film is not decoded from start to end for ~50 frames)."""
+    for i in idx:
+        t = max(0.0, i / info["fps"])
+        cmd = [vio.FFMPEG, "-v", "error", "-ss", f"{t:.3f}", "-i", video, "-map", "0:v:0", "-frames:v", "1",
+               "-vf", f"scale={sw}:{sh}:flags=area", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"]
+        r = subprocess.run(cmd, capture_output=True, **vio.NOWIN)
+        n = sw * sh * 3
+        if len(r.stdout) >= n:
+            yield i, np.frombuffer(r.stdout[:n], np.uint8).reshape(sh, sw, 3)
 
 
 def _frames_scaled(video, info, idx, sw, sh):
