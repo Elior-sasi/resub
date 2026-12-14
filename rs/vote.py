@@ -131,6 +131,30 @@ def fix_words(text, cands, weights):
     return "".join(out)
 
 
+DOUBLE = re.compile(r",(?=[.?!])|(?<=[?!])[.,](?!\.)")     # "caf,?" "today?." - a comma never stands before them
+
+
+def punct(text, cands, weights):
+    """Small marks - . , ? ' - and dialogue dashes - are lost in the cleaned black-on-white picture (its
+    letter filter drops tiny pieces), so they are decided by the pictures as they are (and sharpened): the
+    reading with the same letters that most of those agree on gives the marks."""
+    pool = [(c, w) for c, w in zip(cands, weights) if c.get("variant") != "c"]
+    if pool:
+        E = lambda t: t.replace("...", "…")           # "..." is one mark, not three dots to vote on one by one
+        r = rover(E(text), [dict(c, text=E(c["text"])) for c, _ in pool], [w for _, w in pool]).replace("…", "...")
+        if _bare(r) == _bare(text):                    # only the marks may change here - no letter, no space
+            text = r
+    # an accent read as a comma: "caf,?" -> "café?" (when that is a word)
+    text = re.sub(r"\b([^\W\d_]{2,}),(?=[.?!]|$)", lambda m: m.group(1) + "é" if m.group(1).lower() not in ("i",)
+                  and words.known(m.group(1) + "é") else m.group(0), text, flags=re.M)
+    text = re.sub(r"(?<!\.)\.{4,}|(?<![.\w])\.\.(?!\.)|(?<=\w)\.\.(?!\.)", "...", text)   # ".." / "...." -> "..."
+    return "\n".join(DOUBLE.sub("", ln) for ln in text.split("\n"))
+
+
+def _bare(t):
+    return re.sub(r" +", " ", re.sub(r"[^\w\s]", "", t)).strip()
+
+
 def decide(cands):
     """cands: [{engine, variant, k (frame), text, conf}] -> (text, conf 0..1, best cand, distinct readings).
     1. the reading closest to all the others (real words count extra), 2. letter by letter vote around it."""
@@ -151,6 +175,7 @@ def decide(cands):
             if rb is None or rt is None or rb >= rt:
                 text = r
     text = fix_words(text, cs, w)
+    text = punct(text, cs, w)
     tot = sum(w) + sum(0.6 for c in cands if not key(c["text"]))     # engines that read nothing count against
     agree = sum(sim(text, cs[j]["text"]) * w[j] for j in range(len(cs))) / tot if tot else 0.0
     conf = round(min(1.0, agree) * (0.5 + 0.5 * best["conf"]), 3)

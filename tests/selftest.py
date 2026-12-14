@@ -87,6 +87,17 @@ if not pipeline.strip_graphics(_side, _ink, _pe.read(_side), cx=640, W=1280)[2] 
     bad.append("credit at the side / subtitle in the middle told apart wrong")
 if not pipeline._plate({"text": "27-896-35", "color": None}) or pipeline._plate({"text": "1,061,384.", "color": "#ffffff"}):
     bad.append("number plate rule")
+# small marks are decided by the pictures as they are, not the cleaned one (which loses dots, dashes, apostrophes)
+from rs import vote as _v
+_cs = [{"engine": "paddle", "variant": v, "k": k, "conf": 1, "text": t} for k in range(5) for v, t in
+       (("o", "You're out?\n- Why do you say that?"), ("u", "You're out?\n- Why do you say that?"),
+        ("c", "You re out?\nWhy do you say that"), ("c", "You re out?,\nWhy do you say that"))]
+_d = _v.decide(_cs)[0]
+if _d != "You're out?\n- Why do you say that?":
+    bad.append(f"marks vote: {_d!r}")
+for _a, _b in (("What caf,?", "What café?"), ("He looks at pictures..", "He looks at pictures..."), ("I.D.?", "I.D.?")):
+    if _v.punct(_a, [], []) != _b:
+        bad.append(f"marks clean-up: {_a!r} -> {_v.punct(_a, [], [])!r}")
 # lines in another script / gibberish next to real words are taken out; names stay
 _c = [{"id": i, "text": t, "conf": 1, "cands": []} for i, t in enumerate(
     ["What do you think? 12790n\n- Never seen anything like it.\n?9n nxsinmisn xinnn", "Yehoshua Eldad,\nnice to meet you.",
