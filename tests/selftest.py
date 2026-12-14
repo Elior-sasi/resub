@@ -68,6 +68,19 @@ A = {i: fr for i, fr in vio.frames_at(clip, info["width"], info["height"], want)
 B = {i: fr for i, fr in vio.frames_at(clip, info["width"], info["height"], want, inline=5)}
 if set(A) != set(B) or any(np.abs(A[k].astype(int) - B[k].astype(int)).mean() >= 1 for k in A):
     bad.append("frames_at with the filter in a file gives other frames")
+# the same at the scale of a feature film's cues (thousands of ranges, a long expression)
+import subprocess, tempfile, os as _os
+lc = _os.path.join(tempfile.gettempdir(), "rs_long.mp4")
+subprocess.run([vio.FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=160x90:rate=24", "-frames:v", "40000",
+                "-c:v", "libx264", "-preset", "ultrafast", "-g", "250", lc], check=True)
+many = sorted({(f, f) for s in range(0, 39900, 19) for f in (s, s + 6, s + 12)})
+try:
+    nget = sum(1 for _ in vio.frames_at(lc, 160, 90, many))
+    print("long pick:", nget, "of", len(many))
+    if nget != len(many):
+        bad.append(f"long pick gave {nget} of {len(many)}")
+except Exception as e:
+    bad.append(f"long pick failed: {e}")
 if bad:
     print("FAIL:\n  " + "\n  ".join(bad))
     sys.exit(1)

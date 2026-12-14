@@ -194,19 +194,31 @@ def frames_at(path, w, h, ranges, fps=None, times=None, inline=150):
     cmd = [FFMPEG, "-v", "error", "-i", path, "-map", "0:v:0"] + vf + ["-fps_mode", "passthrough",
                                                                        "-f", "rawvideo", "-pix_fmt", "bgr24", "-"]
     n = w * h * 3
-    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=n * 4, **NOWIN)
+    efd, elog = tempfile.mkstemp(prefix="rs_err_", suffix=".txt")
+    err = os.fdopen(efd, "w+b")
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=err, bufsize=n * 4, **NOWIN)
+    got = 0
     try:
         for i in idx:
             buf = p.stdout.read(n)
             if len(buf) < n:
                 break
+            got += 1
             yield i, np.frombuffer(buf, np.uint8).reshape(h, w, 3)
+        if got < len(idx):
+            p.wait(timeout=30)
+            err.seek(0)
+            msg = err.read().decode("utf-8", "replace").strip()
+            raise RuntimeError(f"ffmpeg נתן {got} מתוך {len(idx)} פריימים ({vf[0]}): " + (msg[-1500:] or f"קוד {p.returncode}"))
     finally:
         p.stdout.close()
-        p.kill()
+        if p.poll() is None:
+            p.kill()
         p.wait()
-        if tmp:
-            try:
-                os.remove(tmp)
-            except OSError:
-                pass
+        err.close()
+        for f in (tmp, elog):
+            if f:
+                try:
+                    os.remove(f)
+                except OSError:
+                    pass
