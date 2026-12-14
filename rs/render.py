@@ -244,6 +244,7 @@ def calibrate(d, cues, info, log=print):
         return None
     sample = sample[:8]
     best, bs = None, float("inf")
+    ranked = []
     for p in fonts:
         try:
             vals = []
@@ -255,6 +256,7 @@ def calibrate(d, cues, info, log=print):
             s = float(np.mean(vals)) if len(vals) >= max(1, len(sample) // 2) else float("inf")
         except Exception:
             continue
+        ranked.append((s, p))
         if s < bs:
             bs, best = s, p
     if not best or bs == float("inf"):
@@ -286,6 +288,7 @@ def calibrate(d, cues, info, log=print):
                 outlines.append(w + 0.5)    # plus the soft edge
         if c.get("pos") == "bottom" and c.get("crop") and bands:
             margins.append(info["height"] - (c["crop"][1] + bands[-1][1]))
+    st["ranked"] = [(round(s, 2), os.path.basename(p)) for s, p in sorted(ranked)[:4]]
     st["size"] = round(float(np.median(sizes)), 1) if sizes else round(info["height"] * 0.055, 1)
     st["outline"] = round(float(np.median(outlines)), 1) if outlines else 2.0
     st["margin_v"] = int(np.median(margins)) if margins else int(info["height"] * 0.05)
@@ -297,9 +300,16 @@ def calibrate(d, cues, info, log=print):
     return st
 
 
+GOOD_FIT = 1.5      # px: below this the font found really is the subtitles' font
+
+
 def refine(d, cues, st, log=print):
-    """Cues with competing readings: the print-check picks. Returns how many changed."""
+    """Cues with competing readings: the print-check picks. Returns how many changed.
+    Only when the font found draws the agreed cues closely (fit <= GOOD_FIT) - a wrong font would mislead."""
     if not st:
+        return 0
+    if st.get("fit", 9) > GOOD_FIT:
+        log(f"בדיקת הדפסה דולגה: לא נמצא פונט מספיק קרוב לכתוביות (מרחק {st.get('fit')} פיקסלים)")
         return 0
     changed = settled = 0
     for c in cues:

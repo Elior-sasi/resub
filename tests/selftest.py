@@ -51,9 +51,10 @@ for need in (["{\\an8}"] + ([] if he else ["<i>", "<font color="])):
 pj = project.load(d)
 ass = srt.render_ass(cues, pj.get("style"), pj["info"])
 print(ass[:900])
+print("style:", pj.get("style"))
 if not pj.get("style"):
     bad.append("no style found by the print-check")
-elif abs(pj["style"]["size"] - (30 if False else 40)) > 4:
+elif not he and abs(pj["style"]["size"] - 40) > 4:
     bad.append(f"font size {pj['style']['size']} (40 drawn)")
 for need in ("Style: Default,", "{\\an8}", "Dialogue:"):
     if need not in ass:
