@@ -1,6 +1,6 @@
 """Video -> cues: where the subtitles are, when each one starts and ends (every frame), what it says
 (engines voting), how it looks (italic, colour, top/bottom)."""
-import os, shutil, threading, time
+import os, re, shutil, threading, time
 import numpy as np, cv2
 from . import vio, scan, ocr, vote, style, project
 
@@ -425,6 +425,22 @@ def _item(i, g, R):
             "crop": g.get("crop"), "img": f"s{i}.jpg", "raw": cands}
 
 
+_END = re.compile(r"[.?!,:;…\-]+$")
+
+
+def _same_cue(t1, t2, gap):
+    """Two pieces back to back are one cue cut in two (picture moving behind it) - not two lines that only
+    differ in punctuation ("No steps." then "No steps?") or in a letter or two. Real subtitle changes usually
+    leave a gap of a few frames; a cut inside one cue leaves almost none."""
+    if t1 == t2:
+        return gap <= 8
+    e1, e2 = _END.search(t1.strip()), _END.search(t2.strip())
+    if (e1.group() if e1 else "") != (e2.group() if e2 else ""):
+        return False                                  # a question, then the answer (or the other way)
+    s = vote.sim(t1, t2)
+    return gap <= 1 and s >= 0.85 or gap <= 0 and s >= 0.7
+
+
 def build(segs, regs, info, lang, d):
     tm = project.timing(d)
     R = {r["id"]: r for r in regs}
@@ -436,8 +452,7 @@ def build(segs, regs, info, lang, d):
     for c in items:
         p = merged[-1] if merged else None
         gap = c["a"] - p["b"] if p else 99
-        if p and p["r"] == c["r"] and (gap <= 8 and vote.sim(p["text"], c["text"]) >= 0.85 or
-                                       gap <= 2 and vote.sim(p["text"], c["text"]) >= 0.7):
+        if p and p["r"] == c["r"] and _same_cue(p["text"], c["text"], gap):
             keep = p if p["conf"] >= c["conf"] else c
             raw = p["raw"] + c["raw"]                  # one vote over the readings of both halves
             text, conf, _, distinct = vote.decide(raw)
