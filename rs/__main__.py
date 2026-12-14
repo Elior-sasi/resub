@@ -19,6 +19,7 @@ def cli():
     o.add_argument("--no-surya", action="store_true")
     o.add_argument("--no-vote", action="store_true")
     o.add_argument("--json", action="store_true", help="print the cues as JSON")
+    o.add_argument("--ass", action="store_true", help="also write an .ass in the subtitles' own style")
     a = ap.parse_args()
     if a.cmd != "ocr":
         ap.print_help(); return
@@ -35,6 +36,9 @@ def cli():
     out = a.out or srt.out_path(a.video, overwrite=True)
     srt.write(out, project.retime(d, data["cues"]), tags=s["tags"], colour=s["colour"], rtl_marks=s["rtl_marks"])
     print("saved", out)
+    if a.ass:
+        pj = project.load(d)
+        print("saved", srt.write_ass(out[:-4] + ".ass", data["cues"], pj.get("style"), pj["info"]))
     if a.json:
         print(json.dumps(data["cues"], ensure_ascii=False))
 

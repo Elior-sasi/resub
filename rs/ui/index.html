@@ -618,9 +618,9 @@ function renderInsp(){const box=$('#ec');box.replaceChildren();$('#insp-name').t
   ta.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();ta.blur()}else if(e.key==='Enter'&&e.ctrlKey){e.preventDefault();ta.blur();markNext()}});
   box.append(ta);
   if(c.cands&&c.cands.length>1){box.append(el('p',{class:'note',text:'מה כל מנוע קרא (לחיצה מכניסה לטקסט):'}));
-    const ul=el('ul',{class:'cands'});const EN={paddle:'PaddleOCR',surya:'Surya',tesseract:'Tesseract',claude:'Claude',vote:'הצבעה לפי אותיות'},VA={o:'מקור',c:'נקי',u:'מוגדל'};
+    const ul=el('ul',{class:'cands'});const EN={paddle:'PaddleOCR',surya:'Surya',tesseract:'Tesseract',claude:'Claude',vote:'הצבעה לפי אותיות',render:'בדיקת הדפסה'},VA={o:'מקור',c:'נקי',u:'מוגדל'};
     for(const k of c.cands){ul.append(el('li',{},el('button',{class:'cand','aria-current':k.text===c.text?'true':'false',onclick:()=>{oneShot(()=>{c.text=k.text});renderInsp();renderList();updSubs()}},
-      el('span',{class:'ct',text:k.text,dir:'auto'}),el('span',{class:'cm',text:k.engine==='claude'?`Claude${k.conf>=1?' (בטוח)':' (לא בטוח)'}`:k.engine==='vote'?EN.vote:`${EN[k.engine]||k.engine} (${VA[k.variant]||k.variant}) · ${Math.round((k.votes||0)*100)}% מהקולות`}))))}
+      el('span',{class:'ct',text:k.text,dir:'auto'}),el('span',{class:'cm',text:k.engine==='render'?'בדיקת הדפסה - הכי קרובה לתמונה':k.engine==='claude'?`Claude${k.conf>=1?' (בטוח)':' (לא בטוח)'}`:k.engine==='vote'?EN.vote:`${EN[k.engine]||k.engine} (${VA[k.variant]||k.variant}) · ${Math.round((k.votes||0)*100)}% מהקולות`}))))}
     box.append(ul)}
   const g=el('details',{class:'grp',open:true},el('summary',{text:'זמנים'}));
   const trow=(lab,which)=>{const v=el('span',{class:'tcv',text:tc(c[which])});const nud=d=>oneShot(()=>{c[which]=clamp(c[which]+d,0,S.n-1);if(c.a>c.b){if(which==='a')c.b=c.a;else c.a=c.b}fix(c)})||renderAll();
@@ -746,7 +746,7 @@ async function run(){if(!S.proj)return;if(S.cues.length&&!confirm('לזהות מ
   S.cues=[];S.sel=null;S.undo=[];S.redo=[];renderAll()}
 async function reocr(ids){if(S.running)return say('אפשר לקרוא שוב אחרי שהזיהוי מסתיים',true);await flush();const r=await api('/api/run',{job:'reocr',ids});if(!r.ok)say(r.error||'לא התחיל',true)}
 async function askClaude(ids){if(S.running)return say('אפשר אחרי שהעבודה הנוכחית מסתיימת',true);await flush();const r=await api('/api/run',{job:'claude',ids});if(!r.ok)say(r.error||'לא התחיל',true)}
-async function exportSrt(ask){if(!S.proj)return;await flush();const r=await api('/api/export',{ask});if(r.ok)say('נשמר: '+r.path);else if(r.error)say(r.error,true)}
+async function exportSrt(ask,fmt){if(!S.proj)return;await flush();const r=await api('/api/export',{ask,fmt:fmt||'srt'});if(r.ok)say('נשמר: '+r.path);else if(r.error)say(r.error,true)}
 const JOBN={claude:'Claude בודק',run:'זיהוי כתוביות',reocr:'קריאה חוזרת',queue:'תור עבודה',update:'עדכון'};
 let lastLog=0;
 async function poll(){let s;try{s=await api('/api/status?f='+(document.hasFocus()&&!document.hidden?1:0))}catch(e){return}
@@ -835,7 +835,7 @@ $('#upd-badge').onclick=()=>checkUpdate(true);$('#upd-go').onclick=async()=>{awa
 function openDlg(id){closeMenu(true);const d=$(id);if(d.open)return;d.showModal();const f=d.querySelector('input,select,textarea,button:not([data-close])');if(f)f.focus()}
 document.addEventListener('click',e=>{if(e.target.matches('[data-close]'))e.target.closest('dialog').close()});
 const MENUS=[
- ['קובץ',[['פתח וידאו...','Ctrl+O',openPick],['תור לתיקייה...','Ctrl+Shift+Q',openQueue],['-'],['ייצוא SRT ליד הווידאו','Ctrl+M',()=>exportSrt(false),'p'],['ייצוא SRT בשם...','Ctrl+Shift+M',()=>exportSrt(true),'p'],
+ ['קובץ',[['פתח וידאו...','Ctrl+O',openPick],['תור לתיקייה...','Ctrl+Shift+Q',openQueue],['-'],['ייצוא SRT ליד הווידאו','Ctrl+M',()=>exportSrt(false),'p'],['ייצוא SRT בשם...','Ctrl+Shift+M',()=>exportSrt(true),'p'],['ייצוא ASS - נראה כמו המקור','Ctrl+Alt+M',()=>exportSrt(false,'ass'),'p'],
    ['הצג את הווידאו בתיקייה','',()=>api('/api/reveal',{}),'p'],['-'],['סגור וידאו','Ctrl+W',async()=>{await flush();await api('/api/close',{});await reload()},'p']]],
  ['עריכה',[['בטל','Ctrl+Z',undo],['בצע שוב','Ctrl+Shift+Z',redo],['-'],['כתובית חדשה בסמן','Ctrl+Shift+N',newCue,'p'],['פצל בסמן','Ctrl+K',split,'s'],['מזג עם הבאה','Shift+M',mergeNext,'s'],['מחק כתובית','Delete',delSel,'s'],['נטוי','Ctrl+I',toggleItalic,'s'],
    ['-'],['סמן כנבדקה ועבור לבאה','Enter',markNext,'p'],['-'],['העדפות...','Ctrl+,',openSettings]]],
@@ -862,7 +862,7 @@ const KEYS=[['רווח','נגן / עצור'],['J / K / L','אחורה / עצור
  ['I / O','סמן התחלה / סוף לחיתוך - הזיהוי ירוץ רק ביניהם'],['Ctrl+Shift+X','נקה את החיתוך'],['Q / W','תחילת / סוף הכתובית הנבחרת בסמן'],['Enter','סמן כנבדקה ועבור לבאה שלבדיקה'],['F2 או Tab','עריכת הטקסט'],['Ctrl+Enter בתוך הטקסט','סיום עריכה ומעבר לבאה'],['Esc','יציאה מהטקסט'],
  ['Ctrl+K','פיצול בסמן'],['Shift+M','מיזוג עם הבאה'],['Delete','מחיקה'],['Ctrl+I','נטוי'],['Ctrl+Shift+N','כתובית חדשה בסמן'],['Ctrl+R','קריאה חוזרת'],
  ['Shift+L','לולאה על הכתובית'],['= / - / \\','זום פנימה / החוצה / התאמה'],['R','אזורי הכתוביות'],['Ctrl+Z / Ctrl+Shift+Z','בטל / בצע שוב'],['Ctrl+Enter','זהה כתוביות'],
- ['Ctrl+M','ייצוא SRT'],['Ctrl+O','פתח וידאו'],['Ctrl+Shift+Q','תור לתיקייה'],['Ctrl+,','העדפות'],['F1','המסך הזה']];
+ ['Ctrl+M','ייצוא SRT'],['Ctrl+Alt+M','ייצוא ASS בסגנון של הכתוביות המקוריות'],['Ctrl+O','פתח וידאו'],['Ctrl+Shift+Q','תור לתיקייה'],['Ctrl+,','העדפות'],['F1','המסך הזה']];
 $('#keys').append(...KEYS.map(([k,v])=>el('tr',{},el('td',{text:k}),el('td',{text:v}))));
 document.addEventListener('keydown',e=>{const t=e.target;const typing=t&&(t.tagName==='TEXTAREA'||t.tagName==='INPUT'&&!['checkbox','radio','range','color'].includes(t.type)||t.tagName==='SELECT');
   if(document.querySelector('dialog[open]'))return;const k=e.code,C=e.ctrlKey||e.metaKey,Sh=e.shiftKey;
@@ -875,6 +875,7 @@ document.addEventListener('keydown',e=>{const t=e.target;const typing=t&&(t.tagN
   if(typing)return;if(!S.proj)return;
   if(C&&k==='KeyZ'){e.preventDefault();return Sh?redo():undo()}if(C&&k==='KeyY'){e.preventDefault();return redo()}
   if(C&&(k==='Enter'||k==='NumpadEnter')){e.preventDefault();return run()}
+  if(C&&e.altKey&&k==='KeyM'){e.preventDefault();return exportSrt(false,'ass')}
   if(C&&k==='KeyM'){e.preventDefault();return exportSrt(Sh)}
   if(C&&k==='KeyK'){e.preventDefault();return split()}if(C&&k==='KeyI'){e.preventDefault();return toggleItalic()}
   if(C&&Sh&&k==='KeyN'){e.preventDefault();return newCue()}if(C&&k==='KeyR'){e.preventDefault();return S.sel!=null&&reocr([S.sel])}

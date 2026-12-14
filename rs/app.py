@@ -292,10 +292,10 @@ def pick_folder():
     return r[0] if r else None
 
 
-def save_dialog(name, folder):
+def save_dialog(name, folder, kind="srt"):
     import webview
     r = WINDOW.create_file_dialog(webview.SAVE_DIALOG, directory=folder, save_filename=name,
-                                  file_types=("SRT (*.srt)",))
+                                  file_types=(("ASS (*.ass)",) if kind == "ass" else ("SRT (*.srt)",)))
     if not r:
         return None
     return r if isinstance(r, str) else r[0]
@@ -514,15 +514,21 @@ class H(BaseHTTPRequestHandler):
             from . import srt
             d = STATE["proj"]; p = project.load(d); s = settings()
             cues = project.cues(d)["cues"]
+            kind = "ass" if b.get("fmt") == "ass" else "srt"
             path = b.get("path")
             if not path:
                 if b.get("ask") and WINDOW is not None:
-                    path = save_dialog(os.path.splitext(os.path.basename(p["video"]))[0] + ".srt", os.path.dirname(p["video"]))
+                    path = save_dialog(os.path.splitext(os.path.basename(p["video"]))[0] + "." + kind, os.path.dirname(p["video"]), kind)
                     if not path:
                         return self._send(200, {"ok": False})
                 else:
                     path = srt.out_path(p["video"], overwrite=True)
-            srt.write(path, project.retime(d, cues), tags=s["tags"], colour=s["colour"], rtl_marks=s["rtl_marks"])
+                    if kind == "ass":
+                        path = path[:-4] + ".ass"
+            if kind == "ass":
+                srt.write_ass(path, project.retime(d, cues), p.get("style"), p["info"])
+            else:
+                srt.write(path, project.retime(d, cues), tags=s["tags"], colour=s["colour"], rtl_marks=s["rtl_marks"])
             log("נשמר: " + path)
             return self._send(200, {"ok": True, "path": path})
         if u.path == "/api/reveal":

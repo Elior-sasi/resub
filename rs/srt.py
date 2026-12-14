@@ -88,3 +88,52 @@ def parse(path):
             return int(h) * 3600 + int(m) * 60 + int(s_) + int(ms.ljust(3, "0")[:3]) / 1000
         out.append({"start": sec(a), "end": sec(b), "text": "\n".join(ls[i + 1:])})
     return out
+
+
+def _ass_ts(sec):
+    cs = int(round(max(0.0, sec) * 100))
+    h, cs = divmod(cs, 360000); m, cs = divmod(cs, 6000); s_, cs = divmod(cs, 100)
+    return f"{h}:{m:02d}:{s_:02d}.{cs:02d}"
+
+
+def _ass_col(hx):
+    hx = (hx or "#ffffff").lstrip("#")
+    return f"&H00{hx[4:6]}{hx[2:4]}{hx[0:2]}&".upper()
+
+
+def render_ass(cues, st, info):
+    """ASS that looks like the original: the font found by the print-check, its size, colour, outline and
+    margin; top cues at the top, italic and other colours kept."""
+    W, H = info["width"], info["height"]
+    st = st or {}
+    fam = st.get("family") or "Arial"
+    size = st.get("size") or round(H * 0.055)
+    out = ["[Script Info]", "; made by Resub", "ScriptType: v4.00+", f"PlayResX: {W}", f"PlayResY: {H}",
+           "WrapStyle: 2", "ScaledBorderAndShadow: yes", "",
+           "[V4+ Styles]",
+           "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, "
+           "Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
+           f"Style: Default,{fam},{size:g},{_ass_col(st.get('colour'))},&H000000FF&,&H00000000&,&H80000000&,"
+           f"{-1 if st.get('bold') else 0},0,0,0,100,100,0,0,1,{st.get('outline', 2):g},0,2,40,40,{st.get('margin_v', round(H * 0.05))},1",
+           "", "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"]
+    base = (st.get("colour") or "#ffffff")[:5]
+    for c in sorted(cues, key=lambda c: c["start"]):
+        t = (c.get("text") or "").strip()
+        if not t or c.get("deleted"):
+            continue
+        tags = ""
+        if c.get("pos") == "top":
+            tags += "\\an8"
+        if c.get("italic"):
+            tags += "\\i1"
+        if c.get("color") and not style.is_white(c["color"]) and c["color"][:5] != base:
+            tags += "\\c" + _ass_col(c["color"])
+        body = ("{" + tags + "}" if tags else "") + t.replace("\n", "\\N")
+        out.append(f"Dialogue: 0,{_ass_ts(c['start'])},{_ass_ts(c['end'])},Default,,0,0,0,,{body}")
+    return "\n".join(out) + "\n"
+
+
+def write_ass(path, cues, st, info):
+    with open(path, "w", encoding="utf-8-sig", newline="\r\n") as f:
+        f.write(render_ass(cues, st, info))
+    return path

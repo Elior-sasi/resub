@@ -5,3 +5,4 @@ rapidocr==3.10.0
 onnxruntime
 pywebview
 tesserocr; sys_platform == "win32"
+python-bidi

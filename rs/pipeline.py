@@ -101,6 +101,12 @@ def clean_variant(crop, ink, th, boxes=None):
     return cv2.cvtColor(img, cv2.COLOR_GRAY2BGR), m
 
 
+def save_mask(d, i, m, g):
+    """The letters found, cut like the review picture - the print-check lays readings over it."""
+    tx0, ty0, tx1, ty1 = g.get("tight") or (0, 0, m.shape[1], m.shape[0])
+    cv2.imwrite(os.path.join(d, "crops", f"m{i}.png"), m[max(0, ty0):ty1, max(0, tx0):tx1].astype(np.uint8) * 255)
+
+
 def upscaled(crop):
     """Twice the size, sharp: small letters (720p, signs) read better."""
     up = cv2.resize(crop, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
@@ -320,6 +326,7 @@ def run(d, s, log=print, prog=_noop, stage=_noop, live=None):
                     g["crop"] = [X0, Y0, X1, Y1]
                 a_, b_, c_, d_ = g["crop"]
                 cv2.imwrite(os.path.join(d, "crops", f"s{i}.jpg"), fr[b_:d_, a_:c_], [cv2.IMWRITE_JPEG_QUALITY, 92])
+                g["tight"] = (a_ - X0, b_ - Y0, c_ - X0, d_ - Y0)
             if s["vote"] or not fast:
                 cv_img, m = clean_variant(crop, inks[g["r"]], th, boxes)
                 up = upscaled(crop)
@@ -329,6 +336,7 @@ def run(d, s, log=print, prog=_noop, stage=_noop, live=None):
                 if k == 0:
                     g["shear"] = style.italic(m)
                     g["color"] = style.colour(crop, m)
+                    save_mask(d, i, m, g)
                 if "surya" in names:
                     po, pc, pu = (os.path.join(sdir, f"{i}_{k}_{v}.png") for v in "ocu")
                     cv2.imwrite(po, crop); cv2.imwrite(pc, cv_img); cv2.imwrite(pu, up)
@@ -336,6 +344,7 @@ def run(d, s, log=print, prog=_noop, stage=_noop, live=None):
             elif k == 0:
                 _, m = clean_variant(crop, inks[g["r"]], th, boxes)
                 g["shear"] = style.italic(m); g["color"] = style.colour(crop, m)
+                save_mask(d, i, m, g)
             g["left"] -= 1
             if g["left"] == 0:
                 if "surya" in names:
@@ -352,6 +361,14 @@ def run(d, s, log=print, prog=_noop, stage=_noop, live=None):
 
     stage("מאחד ובודק", 0.97, 0.98)
     cues = build(segs, regs, info, lang, d)
+    try:                                         # print-check: the subtitles' own typeface decides close calls
+        from . import render
+        st = render.calibrate(d, cues, info, log=log)
+        if st:
+            p = project.load(d); p["style"] = st; project.save(d, p)
+            render.refine(d, cues, st, log=log)
+    except Exception as e:
+        log(f"בדיקת הדפסה דולגה: {e}")
     if s.get("claude") and s.get("claude_key"):
         stage("Claude בודק את מה שסומן לבדיקה", 0.98, 1.0)
         L.set(phase="claude", done=0, n=sum(1 for c in cues if c["review"]))
