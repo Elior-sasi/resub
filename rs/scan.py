@@ -212,7 +212,7 @@ def plan(info, regions, aw=None):
     return aw, ah, bands
 
 
-def scan(video, info, regions, opts=None, prog=None, n_frames=None, hw=True, rng=None):
+def scan(video, info, regions, opts=None, prog=None, n_frames=None, hw=True, rng=None, tick=None):
     """Every frame (of the marked range `rng` = [first, last] frame, if given), only the bands.
     Returns segments [{r, a, b, cnt, box (analysis px in band)}] and the frame after the last one read."""
     o = dict(DEFAULT, **(opts or {}))
@@ -234,11 +234,11 @@ def scan(video, info, regions, opts=None, prog=None, n_frames=None, hw=True, rng
     if rng:
         vf = f"trim=start_frame={A}:end_frame={B + 1}," + vf
         N = B - A + 1
-    f = _run(video, vf, aw, rows, bands, tracks, N, prog, hw, A)
+    f = _run(video, vf, aw, rows, bands, tracks, N, prog, hw, A, tick)
     if f == A and hw:                          # a decoder that would not start on the card: once more on the CPU
         for t in tracks:
             t.out.clear(); t.cur = None
-        f = _run(video, vf, aw, rows, bands, tracks, N, prog, False, A)
+        f = _run(video, vf, aw, rows, bands, tracks, N, prog, False, A, tick)
     segs = []
     for t, b in zip(tracks, bands):
         t.end(f)
@@ -250,7 +250,8 @@ def scan(video, info, regions, opts=None, prog=None, n_frames=None, hw=True, rng
     return segs, f
 
 
-def _run(video, vf, aw, rows, bands, tracks, N, prog, hw, f0=0):
+def _run(video, vf, aw, rows, bands, tracks, N, prog, hw, f0=0, tick=None):
+    """tick(frame, cues found so far) every 25 frames: the live counter in the app."""
     cmd = [vio.FFMPEG, "-v", "error"] + (["-hwaccel", "auto"] if hw else []) + \
           ["-i", video, "-map", "0:v:0", "-vf", vf, "-fps_mode", "passthrough", "-frames:v", str(N),
            "-f", "rawvideo", "-pix_fmt", "bgr24", "-"]
@@ -274,6 +275,8 @@ def _run(video, vf, aw, rows, bands, tracks, N, prog, hw, f0=0):
             f += 1
             if prog and f % 50 == 0:
                 prog(min(0.999, (f - f0) / max(1, N)))
+            if tick and f % 25 == 0:
+                tick(f, sum(len(t.out) + (t.cur is not None) for t in tracks))
     finally:
         p.stdout.close(); p.kill(); p.wait()
     return f

@@ -4,6 +4,7 @@ Resub turns burned-in (hardcoded) subtitles in a video into an SRT. Windows app 
 panels, Premiere keys), private use. Engine: `rs/` (CLI `python -m rs ocr VIDEO`). App: `rs/app.py` + `rs/ui/index.html`
 (CSS copied from Retitle), packaged by `.github/workflows/build.yml` (PyInstaller, Windows, release per push to main,
 self-update from this public repo's releases - no token). `tests/selftest.py` must pass.
+Live view: pipeline.Live fills app LIVE (counters, a painted frame ~2/s at /api/live.jpg, each cue as soon as all engines read it at /api/live_cues; Surya reads in batches of ~72 pictures so Hebrew cues also arrive live). Edits made during a run are kept in the UI and applied to the final cues by seg id (cue.segs) when it ends.
 Trim: project "range" [first, last] frame (I/O in the UI, Ctrl+Shift+X clears) limits regions + scan (ffmpeg trim). Q/W set the selected cue's start/end.
 
 Pipeline (rs/pipeline.py):

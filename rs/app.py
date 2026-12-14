@@ -19,6 +19,7 @@ LOCK = threading.Lock()
 QUEUE = []                       # [{"path", "status", "msg", "srt"}]
 PROXY = {}                       # proj dir -> {"state", "progress"}
 ARGS = {}
+LIVE = {}                        # the running job's live view (pipeline.Live fills it)
 
 
 def settings():
@@ -66,7 +67,7 @@ def P(*a):
 # ------------------------------------------------------------------ jobs
 def job_run():
     from . import pipeline
-    pipeline.run(STATE["proj"], settings(), log=log, prog=prog, stage=stage)
+    pipeline.run(STATE["proj"], settings(), log=log, prog=prog, stage=stage, live=LIVE)
 
 
 def job_reocr():
@@ -92,7 +93,7 @@ def job_queue():
             stage(f"{i + 1} מתוך {len(todo)}: {name}", base + a * span, base + b * span)
         try:
             d = project.open_video(q["path"])
-            data = pipeline.run(d, s, log=log, prog=prog, stage=st)
+            data = pipeline.run(d, s, log=log, prog=prog, stage=st, live=LIVE if d == STATE["proj"] else None)
             out = srt.out_path(q["path"], overwrite=s["overwrite"])
             srt.write(out, data["cues"], tags=s["tags"], colour=s["colour"], rtl_marks=s["rtl_marks"])
             rv = sum(1 for c in data["cues"] if c["review"])
@@ -127,6 +128,7 @@ def start(name, **args):
     if STATE["running"]:
         return False
     ARGS.clear(); ARGS.update(args)
+    LIVE.clear()
     STATE.update(running=True, job=name, error=None, progress=0.0, stage="", t0=time.time(), cancel=False, cancelled=False)
     RANGE[:] = [0.0, 1.0]
 
@@ -389,7 +391,9 @@ class H(BaseHTTPRequestHandler):
             px = PROXY.get(d) if d else None
             out = {k: STATE[k] for k in ("running", "job", "error", "progress", "stage", "cancelled", "done_n")}
             out.update(log=STATE["log"][-80:], elapsed=round(time.time() - STATE["t0"], 1) if STATE["running"] else 0,
-                       proxy=px, queue=QUEUE, proj=d, update=UPDATE.get("info", {}).get("newer", False))
+                       proxy=px, queue=QUEUE, proj=d, update=UPDATE.get("info", {}).get("newer", False),
+                       live={k: LIVE.get(k) for k in ("phase", "frame", "total", "found", "fps", "v", "done", "n")}
+                       | {"ncues": len(LIVE.get("cues") or [])})
             return self._send(200, out)
         if u.path == "/api/recent":
             return self._send(200, {"recent": project.recent()})
@@ -407,6 +411,12 @@ class H(BaseHTTPRequestHandler):
                 p["n_frames"] = n; project.save(d, p)
             return self._send(200, {"dir": d, "project": p, "cues": project.cues(d), "n_frames": n or int(p["info"]["duration"] * p["info"]["fps"]),
                                     "playable": play_path(d) is not None})
+        if u.path == "/api/live.jpg":
+            img = LIVE.get("img")
+            return self._send(200, img, "image/jpeg") if img else self._send(404, {"error": "no frame"})
+        if u.path == "/api/live_cues":
+            since = int(q.get("since", ["0"])[0])
+            return self._send(200, {"cues": (LIVE.get("cues") or [])[since:]})
         if u.path == "/api/video":
             path = play_path(STATE["proj"]) if STATE["proj"] else None
             if not path or not os.path.exists(path):

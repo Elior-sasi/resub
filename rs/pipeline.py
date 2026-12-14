@@ -1,6 +1,6 @@
 """Video -> cues: where the subtitles are, when each one starts and ends (every frame), what it says
 (engines voting), how it looks (italic, colour, top/bottom)."""
-import os, shutil, time
+import os, shutil, threading, time
 import numpy as np, cv2
 from . import vio, scan, ocr, vote, style, project
 
@@ -114,8 +114,84 @@ def half(lines):
     return lines
 
 
+# ------------------------------------------------------------------ live view
+class Live:
+    """What the app shows while a run goes: the counters, the frame being worked on (with the subtitle
+    area and the letters found painted on it, ~2 times a second) and every cue the moment it is read.
+    The app passes a dict; without one (CLI, tests) nothing is drawn."""
+
+    def __init__(self, box, video, info, regs, sens):
+        self.box, self.video, self.info, self.regs = box, video, info, regs
+        self.sens = sens
+        self.t_img = 0.0
+        self.stop = threading.Event()
+        self.th = None
+        if box is not None:
+            box.update(phase="", frame=0, total=0, found=0, fps=0.0, v=0, img=None, cues=[], done=0, n=0)
+
+    def set(self, **kw):
+        if self.box is not None:
+            self.box.update(**kw)
+
+    def _paint(self, fr, boxes=()):
+        """Frame at 960 wide: subtitle areas framed, the letters found in cyan, cue boxes in white."""
+        H, W = fr.shape[:2]
+        s = min(1.0, 960 / W)
+        img = cv2.resize(fr, (int(W * s), int(H * s)), interpolation=cv2.INTER_AREA) if s < 1 else fr.copy()
+        h, w = img.shape[:2]
+        for r in self.regs:
+            x0, y0, x1, y1 = int(r["x0"] * w), int(r["y0"] * h), int(r["x1"] * w), int(r["y1"] * h)
+            ink = scan.Ink(r["text_h"] * h, r.get("v_fill", 235), self.sens)
+            band = img[y0:y1, x0:x1]
+            m = ink.mask(band)
+            band[m] = (255, 220, 0)
+            cv2.rectangle(img, (x0, y0), (x1 - 1, y1 - 1), (102, 209, 255) if r["pos"] == "bottom" else (255, 197, 142), 2)
+        for b in boxes:
+            cv2.rectangle(img, (int(b[0] * s), int(b[1] * s)), (int(b[2] * s), int(b[3] * s)), (255, 255, 255), 2)
+        return cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 80])[1].tobytes()
+
+    def frame(self, fr, boxes=()):
+        """A frame we already have (reading stage)."""
+        if self.box is None or time.time() - self.t_img < 0.5:
+            return
+        self.t_img = time.time()
+        self.box["img"] = self._paint(fr, boxes); self.box["v"] += 1
+
+    def start_scan_preview(self):
+        """While the scan runs (bands only, small), a side thread shows the whole current frame."""
+        if self.box is None:
+            return
+
+        def go():
+            last = -1
+            while not self.stop.wait(0.5):
+                f = self.box.get("frame", 0)
+                if f == last:
+                    continue
+                last = f
+                try:
+                    fr = vio.grab(self.video, f, self.info)
+                    if fr is not None and not self.stop.is_set():
+                        self.box["img"] = self._paint(fr); self.box["v"] += 1
+                except Exception:
+                    pass
+        self.stop.clear()
+        self.th = threading.Thread(target=go, daemon=True); self.th.start()
+
+    def stop_preview(self):
+        self.stop.set()
+
+    def cue(self, item, fps):
+        if self.box is None or item is None:
+            return
+        c = {k: v for k, v in item.items() if k != "raw"}
+        c.update(id=100000 + item["seg"], start=round(item["a"] / fps, 3), end=round((item["b"] + 1) / fps, 3),
+                 review=item["conf"] < 0.8, checked=False, live=True)
+        self.box["cues"].append(c)
+
+
 # ------------------------------------------------------------------ run
-def run(d, s, log=print, prog=_noop, stage=_noop):
+def run(d, s, log=print, prog=_noop, stage=_noop, live=None):
     """The whole job for project folder d with settings s."""
     s = dict(DEFAULTS, **{k: v for k, v in (s or {}).items() if v is not None})
     p = project.load(d)
@@ -146,15 +222,32 @@ def run(d, s, log=print, prog=_noop, stage=_noop):
         log("משתמש באזורים שסימנת")
     R = {r["id"]: r for r in regs}
 
+    L = Live(live, video, info, regs, s["sens"])
+    fps = info["fps_num"] / info["fps_den"]
+    A0 = rng[0] if rng else 0
+    total = (rng[1] - rng[0] + 1) if rng else N
+    t_scan = time.time()
+
+    def tick(f, found):
+        el = max(0.001, time.time() - t_scan)
+        L.set(frame=f, found=found, fps=round((f - A0) / el, 1), done=f - A0)
+
     stage("סורק כל פריים", 0.06, 0.42)
+    L.set(phase="scan", total=total, frame=A0, done=0)
+    L.start_scan_preview()
     if rng:
         fps = info["fps_num"] / info["fps_den"]
         log(f"רק הטווח שסימנת: {vio_tc(rng[0], fps)} עד {vio_tc(rng[1], fps)}")
-    segs, end = scan.scan(video, info, regs, {"sens": s["sens"], "min_frames": s["min_frames"]}, prog=prog, n_frames=N, rng=rng)
+    try:
+        segs, end = scan.scan(video, info, regs, {"sens": s["sens"], "min_frames": s["min_frames"]}, prog=prog,
+                              n_frames=N, rng=rng, tick=tick)
+    finally:
+        L.stop_preview()
     nf = end - (rng[0] if rng else 0)
     log(f"נסרקו {nf} פריימים, נמצאו {len(segs)} קטעים עם טקסט ({round(time.time() - t0)} שניות)")
 
-    stage("קורא את הטקסט", 0.42, 0.9 if "surya" in names else 0.96)
+    stage("קורא את הטקסט", 0.42, 0.97)
+    L.set(phase="read", n=len(segs), done=0, found=len(segs))
     shutil.rmtree(os.path.join(d, "crops"), ignore_errors=True)
     os.makedirs(os.path.join(d, "crops"), exist_ok=True)
     sdir = os.path.join(d, "surya_in")
@@ -164,9 +257,34 @@ def run(d, s, log=print, prog=_noop, stage=_noop):
     need = {}
     for i, g in enumerate(segs):
         g["picks"] = picks(g, s["picks"] if s["vote"] else 1)
-        g["cands"] = []; g["svar"] = []
+        g["cands"] = []; g["svar"] = []; g["left"] = len(g["picks"])
         for k, f in enumerate(g["picks"]):
             need.setdefault(f, []).append((i, k))
+    R_ = R
+    queue = []                                    # cues waiting for Surya (it reads in batches)
+    n_done = [0]
+
+    def finished(i):
+        """A cue is read by every engine: show it now."""
+        n_done[0] += 1
+        L.set(done=n_done[0])
+        L.cue(_item(i, segs[i], R_), fps)
+
+    def flush_surya(force=False):
+        imgs = sum(len(segs[i]["svar"]) for i in queue)
+        if not queue or (imgs < 72 and not force):
+            return
+        jobs = [(i, p_, k, v) for i in queue for p_, k, v in segs[i]["svar"]]
+        res = eng["surya"].read_paths([j[1] for j in jobs])
+        for (i, p_, k, v), lines in zip(jobs, res):
+            segs[i]["cands"].append({"engine": "surya", "variant": v, "k": k, "lines": lines})
+            try:
+                os.remove(p_)
+            except OSError:
+                pass
+        for i in queue:
+            finished(i)
+        queue.clear()
     inks = {}
     W, H = info["width"], info["height"]
     done = 0
@@ -178,6 +296,8 @@ def run(d, s, log=print, prog=_noop, stage=_noop):
                 inks[g["r"]] = scan.Ink(th, reg.get("v_fill", 235), s["sens"])
             X0, Y0, X1, Y1 = crop_box(g, reg, info)
             crop = np.ascontiguousarray(fr[Y0:Y1, X0:X1])
+            L.set(frame=f)
+            L.frame(fr, [(X0, Y0, X1, Y1)])
             boxes = None
             for n in fast:
                 lines = eng[n].read(crop)
@@ -210,18 +330,21 @@ def run(d, s, log=print, prog=_noop, stage=_noop):
             elif k == 0:
                 _, m = clean_variant(crop, inks[g["r"]], th, boxes)
                 g["shear"] = style.italic(m); g["color"] = style.colour(crop, m)
+            g["left"] -= 1
+            if g["left"] == 0:
+                if "surya" in names:
+                    queue.append(i)
+                else:
+                    finished(i)
+        if "surya" in names:
+            flush_surya()
         done += 1
         prog(done / max(1, len(need)))
-
     if "surya" in names:
-        stage("Surya קורא את הטקסט", 0.9, 0.96)
-        jobs = [(i, p_, k, v) for i, g in enumerate(segs) for p_, k, v in g["svar"]]
-        res = eng["surya"].read_paths([j[1] for j in jobs], prog=prog)
-        for (i, _, k, v), lines in zip(jobs, res):
-            segs[i]["cands"].append({"engine": "surya", "variant": v, "k": k, "lines": lines})
+        flush_surya(force=True)
         shutil.rmtree(sdir, ignore_errors=True)
 
-    stage("מאחד ובודק", 0.96, 1.0)
+    stage("מאחד ובודק", 0.97, 1.0)
     cues = build(segs, regs, info, lang, d)
     data = {"cues": cues, "made": time.time(), "settings": s, "engines": names, "frames": nf}
     project.save_cues(d, data)
@@ -235,23 +358,25 @@ def _text(lines):
     return vote.clean("\n".join(ln["text"] for ln in lines))
 
 
+def _item(i, g, R):
+    """One stretch of frames -> a cue (or None: nothing readable)."""
+    cands = [{"engine": c["engine"], "variant": c["variant"], "k": c["k"], "text": _text(c["lines"]),
+              "conf": (sum(l["conf"] for l in c["lines"]) / len(c["lines"])) if c["lines"] else 0.0,
+              "italic": any(l.get("italic") for l in c["lines"])} for c in g["cands"]]
+    text, conf, best, distinct = vote.decide(cands)
+    if not vote.key(text) or conf < 0.3 or (len(vote.key(text)) <= 1 and conf < 0.8):
+        return None
+    # italic leans right; a lean to the left is the letters' own shape
+    it = g.get("shear", 0.0) >= 0.11 or (best and best.get("italic"))
+    return {"seg": i, "segs": [i], "r": g["r"], "pos": R[g["r"]]["pos"], "a": g["a"], "b": g["b"], "text": text,
+            "conf": conf, "cands": distinct, "italic": bool(it), "color": g.get("color"),
+            "crop": g.get("crop"), "img": f"s{i}.jpg", "raw": cands}
+
+
 def build(segs, regs, info, lang, d):
     R = {r["id"]: r for r in regs}
     fps = info["fps_num"] / info["fps_den"]
-    items = []
-    for i, g in enumerate(segs):
-        cands = [{"engine": c["engine"], "variant": c["variant"], "k": c["k"], "text": _text(c["lines"]),
-                  "conf": (sum(l["conf"] for l in c["lines"]) / len(c["lines"])) if c["lines"] else 0.0,
-                  "italic": any(l.get("italic") for l in c["lines"])} for c in g["cands"]]
-        text, conf, best, distinct = vote.decide(cands)
-        raw = cands
-        if not vote.key(text) or conf < 0.3 or (len(vote.key(text)) <= 1 and conf < 0.8):
-            continue
-        # italic leans right; a lean to the left is the letters' own shape
-        it = g.get("shear", 0.0) >= 0.11 or (best and best.get("italic"))
-        items.append({"seg": i, "r": g["r"], "pos": R[g["r"]]["pos"], "a": g["a"], "b": g["b"], "text": text,
-                      "conf": conf, "cands": distinct, "italic": bool(it), "color": g.get("color"),
-                      "crop": g.get("crop"), "img": f"s{i}.jpg", "raw": raw})
+    items = [it for it in (_item(i, g, R) for i, g in enumerate(segs)) if it]
     # one cue cut in two by the picture moving behind it: same text, back to back
     items.sort(key=lambda c: (c["r"], c["a"]))
     merged = []
@@ -263,6 +388,7 @@ def build(segs, regs, info, lang, d):
             keep = p if p["conf"] >= c["conf"] else c
             raw = p["raw"] + c["raw"]                  # one vote over the readings of both halves
             text, conf, _, distinct = vote.decide(raw)
+            p["segs"] = p["segs"] + c["segs"]
             p.update(text=text, conf=conf, cands=distinct, img=keep["img"], raw=raw,
                      crop=keep["crop"], italic=keep["italic"], color=keep["color"], b=max(p["b"], c["b"]))
             continue

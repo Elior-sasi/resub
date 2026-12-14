@@ -337,6 +337,14 @@ textarea.cue:focus{border-color:var(--blue);outline:none}
 .rngout{position:absolute;top:0;bottom:0;background:rgba(0,0,0,.55);pointer-events:none;z-index:3}
 .rngmk{position:absolute;top:0;bottom:0;width:2px;background:#ffd166;z-index:4;pointer-events:none}
 .rngmk span{position:absolute;top:2px;font-size:.78em;background:#ffd166;color:#000;padding:0 4px;border-radius:2px;white-space:nowrap}
+#stage:has(#busy-live:not([hidden])) #busy{top:10px;bottom:auto;left:10px;right:auto;margin:0;width:min(460px,calc(100% - 20px));padding:10px 14px}
+#busy .cnt{font-size:1.3em;font-weight:700;margin:2px 0 0}
+#busy .cnt bdi{font-variant-numeric:tabular-nums}
+#busy .sub{color:#cfd6e0;margin:2px 0 6px}
+#busy-live figcaption{top:auto;bottom:8px;justify-content:flex-end}
+#busy-live .k1{color:#00dcff}#busy-live .k2{color:#ffd166}#busy-live .k3{color:#fff}
+.item.cue.live .tx::after{content:""}
+@media (prefers-reduced-motion:reduce){#busy-live img{transition:none}}
 .lanelab{position:absolute;left:4px;font-size:.8em;color:var(--mut);pointer-events:none}
 .qlist .qm{color:var(--mut);font-size:.9em}
 .qlist .qn{direction:ltr;text-align:right;unicode-bidi:plaintext}
@@ -369,7 +377,7 @@ textarea.cue:focus{border-color:var(--blue);outline:none}
 <div class="vsplit" role="separator" aria-orientation="vertical" aria-label="שינוי רוחב פאנלים" tabindex="0" data-split="v"></div>
 
 <section class="panel" id="prog" aria-labelledby="h-prog">
-  <div class="ph"><span class="ttl" id="h-prog">תוכנית:</span><span class="ttl" id="prog-name" style="color:var(--mut);font-weight:400"></span><span class="sp"></span>
+  <div class="ph"><span class="ttl" id="h-prog">וידאו:</span><span class="ttl" id="prog-name" style="color:var(--mut);font-weight:400"></span><span class="sp"></span>
     <label class="chk" style="font-size:.92em"><input type="checkbox" id="show-subs" checked> הטקסט שזוהה מתחת לתמונה</label></div>
   <div id="stage">
     <div id="frame">
@@ -384,9 +392,12 @@ textarea.cue:focus{border-color:var(--blue);outline:none}
       <button class="mini" id="reg-auto">חזור לאוטומטי</button>
       <button class="mini" id="reg-done">סיום</button>
     </div>
+    <figure id="busy-live" hidden aria-label="התצוגה החיה של הזיהוי"><img id="live-img" alt="הפריים שהזיהוי עובד עליו עכשיו">
+      <figcaption><span><b class="k1">■</b> אותיות שזוהו &nbsp; <b class="k2">▭</b> אזור הכתוביות &nbsp; <b class="k3">▭</b> הכתובית שנקראת</span></figcaption></figure>
     <div id="busy" role="region" aria-labelledby="busy-h" hidden>
       <h3><span id="busy-h">זיהוי</span><span class="left" id="busy-left"></span><span class="pct" id="busy-pct" aria-hidden="true"></span></h3>
       <p class="stg" id="busy-stg" aria-live="polite"></p>
+      <p class="cnt" id="busy-cnt"></p><p class="sub" id="busy-sub"></p>
       <progress id="busy-bar" max="1" aria-labelledby="busy-h"></progress>
       <div class="row"><span id="busy-time"></span><span class="sp"></span><button id="busy-cancel">ביטול</button></div>
     </div>
@@ -519,7 +530,7 @@ const el=(tag,attrs={},...kids)=>{const e=document.createElement(tag);for(const[
 const api=async(p,b)=>{const r=await fetch(p,b===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});return r.json()};
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const S={proj:null,data:null,cues:[],fps:24,n:1,frame:0,sel:null,zoom:2,filter:'all',q:'',undo:[],redo:[],editBase:null,
-  range:null,playable:false,regEdit:false,regs:[],running:false,loop:false,lastDone:-1,info:null,shuttle:0,shTimer:null};
+  liveN:0,liveV:-1,liveOrig:{},range:null,playable:false,regEdit:false,regs:[],running:false,loop:false,lastDone:-1,info:null,shuttle:0,shTimer:null};
 const vid=$('#vid'),still=$('#still');
 function say(t,err){const m=$('#msg');m.textContent=t;m.classList.toggle('err',!!err)}
 function tc(f){f=Math.max(0,Math.round(f));const r=Math.round(S.fps)||24;const ff=f%r,s=Math.floor(f/r);
@@ -537,7 +548,7 @@ function snap(){return JSON.stringify(S.cues)}
 function beginEdit(){if(S.editBase===null)S.editBase=snap()}
 function endEdit(){if(S.editBase!==null&&S.editBase!==snap()){S.undo.push(S.editBase);if(S.undo.length>200)S.undo.shift();S.redo=[]}S.editBase=null;save()}
 function oneShot(fn){beginEdit();fn();endEdit()}
-function save(delay=400){clearTimeout(saveT);$('#savestate').textContent='שומר...';$('#savestate').classList.add('busy');
+function save(delay=400){if(S.running&&S.job==='run'){$('#savestate').textContent='התיקונים יישמרו בסוף הזיהוי';return}clearTimeout(saveT);$('#savestate').textContent='שומר...';$('#savestate').classList.add('busy');
   saveT=setTimeout(async()=>{saveT=null;await api('/api/cues',{cues:S.cues});$('#savestate').textContent='נשמר';$('#savestate').classList.remove('busy')},delay)}
 async function flush(){if(saveT){clearTimeout(saveT);saveT=null;await api('/api/cues',{cues:S.cues});$('#savestate').textContent='נשמר';$('#savestate').classList.remove('busy')}}
 function undo(){if(!S.undo.length)return say('אין מה לבטל');S.redo.push(snap());S.cues=JSON.parse(S.undo.pop());save(0);renderAll();say('בוטל')}
@@ -727,13 +738,14 @@ $('#reg-done').onclick=()=>regEdit(false);$('#q-regions').onclick=()=>regEdit(!S
 
 // ================================================================ jobs & status
 async function run(){if(!S.proj)return;if(S.cues.length&&!confirm('לזהות מחדש'+(S.range?' (רק בטווח שסימנת)':'')+'? הכתוביות והתיקונים הנוכחיים יוחלפו.'))return;await flush();
-  const r=await api('/api/run',{job:'run'});if(!r.ok)say(r.error||'לא התחיל',true)}
-async function reocr(ids){await flush();const r=await api('/api/run',{job:'reocr',ids});if(!r.ok)say(r.error||'לא התחיל',true)}
+  S.liveN=0;S.liveOrig={};S.liveV=-1;const r=await api('/api/run',{job:'run'});if(!r.ok)return say(r.error||'לא התחיל',true);
+  S.cues=[];S.sel=null;S.undo=[];S.redo=[];renderAll()}
+async function reocr(ids){if(S.running)return say('אפשר לקרוא שוב אחרי שהזיהוי מסתיים',true);await flush();const r=await api('/api/run',{job:'reocr',ids});if(!r.ok)say(r.error||'לא התחיל',true)}
 async function exportSrt(ask){if(!S.proj)return;await flush();const r=await api('/api/export',{ask});if(r.ok)say('נשמר: '+r.path);else if(r.error)say(r.error,true)}
 const JOBN={run:'זיהוי כתוביות',reocr:'קריאה חוזרת',queue:'תור עבודה',update:'עדכון'};
 let lastLog=0;
 async function poll(){let s;try{s=await api('/api/status?f='+(document.hasFocus()&&!document.hidden?1:0))}catch(e){return}
-  const was=S.running;S.running=s.running;showBusy(s);
+  const was=S.running;S.running=s.running;S.job=s.job;showBusy(s);await pullLive(s);
   $('#pbar').style.display=s.running?'block':'none';if(s.running&&s.progress!=null)$('#pbar').value=s.progress;
   if(s.log.length!==lastLog){lastLog=s.log.length;if($('#d-log').open)renderLog(s.log)}S.log=s.log;
   const px=s.proxy;$('#pxnote').textContent=px&&px.state==='running'?`מכין את הווידאו לניגון ${Math.round((px.progress||0)*100)}%`:px&&px.state==='error'?'הכנת הווידאו לניגון נכשלה - אפשר לעבור פריים-פריים':'';
@@ -743,11 +755,29 @@ async function poll(){let s;try{s=await api('/api/status?f='+(document.hasFocus(
   $('#upd-badge').hidden=!s.update;
   if(was&&!s.running&&s.done_n!==S.lastDone){S.lastDone=s.done_n;
     if(s.error)say('שגיאה: '+s.error,true);else if(s.cancelled)say('בוטל');
-    if(s.job!=='update'&&S.proj){await reload();
+    if(s.job!=='update'&&S.proj){S.liveCues=S.liveN?S.cues.filter(c=>c.live):null;S.liveN=0;S.liveV=-1;await reload();applyLiveEdits();renderAll();
       if(s.job==='run'&&!s.error&&!s.cancelled){const rv=live().filter(c=>c.review&&!c.checked).length;
         $('#dd-sum').textContent=`נמצאו ${live().length} כתוביות.`+(rv?` ${rv} מהן מסומנות לבדיקה.`:' המנועים הסכימו על כולן.');$('#dd-review').hidden=!rv;openDlg('#d-done')}}}
   setTimeout(poll,s.running?600:1200)}
-function showBusy(s){const b=$('#busy');if(!s.running){b.hidden=true;return}b.hidden=false;$('#busy-h').textContent=JOBN[s.job]||s.job;
+const fmt=n=>(n||0).toLocaleString('en-US');
+function showLive(s){const L=s.live||{},fig=$('#busy-live');const on=s.running&&(s.job==='run'||s.job==='queue')&&L.v>0;
+  fig.hidden=!on;if(on&&L.v!==S.liveV){S.liveV=L.v;$('#live-img').src='/api/live.jpg?v='+L.v}
+  const cnt=$('#busy-cnt'),sub=$('#busy-sub');cnt.textContent='';sub.textContent='';if(!s.running)return;
+  if(L.phase==='scan'){cnt.innerHTML=`סורק כל פריים: <bdi dir="ltr">${fmt(L.done)}</bdi> מתוך <bdi dir="ltr">${fmt(L.total)}</bdi>`;
+    sub.textContent=`נמצאו עד עכשיו ${fmt(L.found)} כתוביות`+(L.fps?` · ${fmt(Math.round(L.fps))} פריימים בשנייה`:'')}
+  else if(L.phase==='read'){cnt.innerHTML=`קורא את הטקסט: כתובית <bdi dir="ltr">${fmt(L.done)}</bdi> מתוך <bdi dir="ltr">${fmt(L.n)}</bdi>`;
+    sub.textContent=`${fmt(L.ncues)} כתוביות מוכנות - אפשר כבר לבדוק אותן`}
+  $('#busy-stg').hidden=!!cnt.textContent}
+async function pullLive(s){if(!(s.running&&s.job==='run')||!S.proj)return;const L=s.live||{};if(!L.ncues||L.ncues<=S.liveN)return;
+  const r=await api('/api/live_cues?since='+S.liveN);if(!r.cues||!r.cues.length)return;
+  if(S.liveN===0){S.cues=[];S.sel=null;S.undo=[];S.redo=[];say('הזיהוי רץ - אפשר כבר לבדוק את הכתוביות שנמצאו. תיקונים יישמרו בסוף.')}
+  for(const c of r.cues){S.liveOrig[c.seg]=JSON.parse(JSON.stringify(c));S.cues.push(c)}S.liveN+=r.cues.length;sortCues();
+  renderList();renderTimeline();if(S.sel==null)renderInsp()}
+function applyLiveEdits(){const F=['text','checked','italic','pos','r','color','deleted'];let n=0;
+  for(const lc of S.liveCues||[]){const o=S.liveOrig[lc.seg];if(!o)continue;const ch={};for(const k of F)if(JSON.stringify(lc[k])!==JSON.stringify(o[k]))ch[k]=lc[k];
+    if(!Object.keys(ch).length)continue;const c=S.cues.find(x=>(x.segs||[x.seg]).includes(lc.seg));if(c){Object.assign(c,ch);n++}}
+  S.liveOrig={};S.liveCues=null;if(n){save(0);say(`${n} תיקונים שעשית בזמן הזיהוי נשמרו`)}}
+function showBusy(s){showLive(s);const b=$('#busy');if(!s.running){b.hidden=true;return}b.hidden=false;$('#busy-h').textContent=JOBN[s.job]||s.job;
   $('#busy-stg').textContent=s.stage||'';const bar=$('#busy-bar'),p=s.progress;
   if(p!=null){bar.value=p;$('#busy-pct').textContent=Math.floor(p*100)+'%'}else{bar.removeAttribute('value');$('#busy-pct').textContent=''}
   const left=p>0.03&&s.elapsed>5?s.elapsed/p*(1-p):null;$('#busy-left').textContent=left!=null?'נותרו '+mmss(left):'מחשב זמן...';$('#busy-time').textContent='עברו '+mmss(s.elapsed)}
