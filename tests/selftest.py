@@ -59,6 +59,29 @@ elif not he and abs(pj["style"]["size"] - 40) > 4:
 for need in ("Style: Default,", "{\\an8}", "Dialogue:"):
     if need not in ass:
         bad.append("ass lacks " + need)
+# text in the picture that is not a subtitle (dark print on a light screen) is painted over before reading
+import cv2
+import numpy as np
+from rs import pipeline, ocr as _ocr, scan as _scan
+img = np.zeros((150, 900, 3), np.uint8); img[:] = (40, 60, 50)
+cv2.rectangle(img, (600, 10), (890, 140), (235, 225, 225), -1)
+cv2.putText(img, "Question 12", (615, 90), cv2.FONT_HERSHEY_SIMPLEX, 1.1, (90, 30, 20), 3, cv2.LINE_AA)
+cv2.putText(img, "Where to?", (150, 95), cv2.FONT_HERSHEY_SIMPLEX, 1.4, (0, 0, 0), 9, cv2.LINE_AA)
+cv2.putText(img, "Where to?", (150, 95), cv2.FONT_HERSHEY_SIMPLEX, 1.4, (255, 255, 255), 3, cv2.LINE_AA)
+_pe = _ocr.engine("paddle", "auto", "small", False)
+_out, _nd, _only = pipeline.strip_graphics(img, _scan.Ink(32, 240, 0.5, wide=False, hues=[]), _pe.read(img))
+_txt = " ".join(l["text"] for l in _pe.read(_out))
+print("graphics:", _nd, _only, repr(_txt))
+if _only or "Where" not in _txt or "12" in _txt:
+    bad.append(f"sign not painted over: {_txt!r}")
+# lines in another script / gibberish next to real words are taken out; names stay
+_c = [{"id": i, "text": t, "conf": 1, "cands": []} for i, t in enumerate(
+    ["What do you think? 12790n\n- Never seen anything like it.\n?9n nxsinmisn xinnn", "Yehoshua Eldad,\nnice to meet you.",
+     "Go home.\nשאלה מספר 12"] + ["Good night, see you tomorrow."] * 20)]
+_f = {c["id"]: c["text"] for c in pipeline.lang_filter(_c, "auto")}
+if _f.get(0) != "What do you think?\n- Never seen anything like it." or _f.get(1) != "Yehoshua Eldad,\nnice to meet you." or _f.get(2) != "Go home.":
+    bad.append(f"language filter: {_f.get(0)!r} {_f.get(1)!r} {_f.get(2)!r}")
+
 # picking frames from a long film: many ranges go to ffmpeg in a file (too long for the Windows command line)
 from rs import vio
 import numpy as np

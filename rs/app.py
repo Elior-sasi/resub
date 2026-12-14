@@ -11,7 +11,7 @@ CFG = os.path.join(CFG_DIR, "settings.json")
 DEF = {"lang": "auto", "paddle": True, "surya": True, "vote": True, "quality": "auto", "sens": 0.5, "min_frames": 6,
        "gpu": True, "tags": True, "colour": "minority", "rtl_marks": False, "overwrite": False, "notify": True,
        "open_maximized": True, "ui_fs": 15, "auto_surya": False, "tesseract": False,
-       "claude": False, "claude_key": "", "claude_model": "claude-sonnet-5-5", "colour_filter": True}
+       "claude": False, "claude_key": "", "claude_model": "claude-sonnet-5-5", "colour_filter": True, "graphics": True, "lang_filter": True}
 STATE = {"proj": None, "job": None, "log": [], "running": False, "error": None, "progress": None, "stage": "",
          "t0": 0, "t1": 0, "cancel": False, "cancelled": False, "done_n": 0}
 RANGE = [0.0, 1.0]

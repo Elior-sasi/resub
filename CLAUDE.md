@@ -5,6 +5,7 @@ panels, Premiere keys), private use. Engine: `rs/` (CLI `python -m rs ocr VIDEO`
 (CSS copied from Retitle), packaged by `.github/workflows/build.yml` (PyInstaller, Windows, release per push to main,
 self-update from this public repo's releases - no token). `tests/selftest.py` must pass.
 Live view: pipeline.Live fills app LIVE (counters, a painted frame ~2/s showing the scan's own counted masks (tick snapshot), not a new guess at /api/live.jpg, each cue as soon as all engines read it at /api/live_cues; Surya reads in batches of ~72 pictures so Hebrew cues also arrive live). Edits made during a run are kept in the UI and applied to the final cues by seg id (cue.segs) when it ends.
+UI: double click / F2 edits a cue in the list (Enter saves, Shift+Enter new line, Esc cancels); Shift+Delete / "לא כתובית" removes a cue and offers the similar ones (same text, or same off-centre spot).
 Trim: project "range" [first, last] frame (I/O in the UI, Ctrl+Shift+X clears) limits regions + scan (ffmpeg trim). Q/W set the selected cue's start/end.
 
 Pipeline (rs/pipeline.py):
@@ -15,6 +16,7 @@ Pipeline (rs/pipeline.py):
 4. vote.decide: the reading most others agree with (readings made of real words count x1.3 - rs/words.py, FrequencyWords he/en 50k in assets/words), then a letter-by-letter vote around it (rover); agreement = confidence; < 0.8 = review.
    Optional Claude check (rs/claude.py, API key in settings, model claude-sonnet-5-5): cues marked for review are sent with the picture, the readings and 2 cues of context; its answer is used only if it is close (>=0.5) to some OCR reading; sure + >=0.7 clears review.
    Print-check (rs/render.py): calibrate() finds the installed font + size + outline that draw the agreed cues like the picture (masks m{seg}.png in crops/, project 'style'); refine() re-ranks readings of cues marked for review by chamfer distance of the printed text to the letters (punctuation-only differences ignored). The style feeds the ASS export (srt.render_ass, Ctrl+Alt+M).
+4b. Not subtitles: pipeline.strip_graphics paints over Paddle pieces whose subtitle-ink cover is low (dark print on light: screens, signs, plates) before reading ('graphics' setting); a frame of only such pieces is skipped, a segment of only such frames dropped. build -> lang_filter ('lang_filter'): lines in another script (4+ letters), glued numbers ("12790n"), lowercase no-word lines next to real lines go; the full reading stays as cand engine 'filter'.
 5. Same text back to back (picture moving behind) is merged; italic from stroke slant (style.italic), fill colour, top = {\an8}.
 
 Rules: user-facing text in Hebrew, hyphen not em dash, accessible UI (large text, labels, RTL, contrast, reduced motion).

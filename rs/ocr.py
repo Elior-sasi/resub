@@ -124,7 +124,8 @@ def lines(boxes):
                     "conf": sum(x["conf"] * len(x["text"]) for x in r) / n,
                     "box": [min(x["box"][0] for x in r), min(x["box"][1] for x in r),
                             max(x["box"][2] for x in r), max(x["box"][3] for x in r)],
-                    "italic": any(x.get("italic") for x in r)})
+                    "italic": any(x.get("italic") for x in r),
+                    "parts": [{"box": x["box"], "text": x["text"]} for x in r]})
     return out
 
 
