@@ -112,16 +112,21 @@ def strip_graphics(crop, ink, lines, cx=None, W=None):
     if not parts:
         return crop, 0, False
     m = ink.mask(crop)
-    cov = []
+    v = crop.max(axis=2)
+    cov, fill = [], []
     for pt in parts:
-        x0, y0, x1, y1 = (int(round(v)) for v in pt["box"])
+        x0, y0, x1, y1 = (int(round(q)) for q in pt["box"])
         x0, y0 = max(0, x0), max(0, y0)
-        cov.append(float(m[y0:y1, x0:x1].mean()) if y1 > y0 and x1 > x0 else 0.0)
+        mm = m[y0:y1, x0:x1] if y1 > y0 and x1 > x0 else np.zeros((1, 1), bool)
+        cov.append(float(mm.mean()))
+        fill.append(float(np.percentile(v[y0:y1, x0:x1][mm], 75)) if mm.any() else 0.0)
     top = max(cov)
     if top < 0.085:
         return crop, len(parts), True
     lim = max(0.06, 0.6 * top)
-    drop = [pt for pt, c in zip(parts, cov) if c < lim]
+    tf = max(f for f, c in zip(fill, cov) if c >= lim)
+    # a logo next to a subtitle ("DOLBY SR" over "That silence"): letters greyer than the subtitle's white
+    drop = [pt for pt, c, f in zip(parts, cov, fill) if c < lim or f < tf - 30]
     if cx is not None and W:
         # credits and signs are laid out side by side ("Wardrobe ...      Make-up ..."); a subtitle line is one
         # piece across the middle of the picture. A row of pieces far apart with none across the middle: layout.
@@ -134,22 +139,33 @@ def strip_graphics(crop, ink, lines, cx=None, W=None):
                 if not mid:
                     return crop, len(parts), True       # a credits card / sign board, not a subtitle
                 drop += [q for q in ps if q not in mid]
-        # nothing across the middle at all: a credit or sign at the side ("Casting Esther Kling" bottom left)
+        # nothing across the middle at all: a credit or sign at the side ("Casting Esther Kling" bottom left);
+        # or every line centred well off the middle ("Director of Photography Itzik Portal" from the left edge)
         kept = [q for q in parts if not any(q is d_ for d_ in drop)]
         if kept and not any(q["box"][0] <= cx + 0.05 * W and q["box"][2] >= cx - 0.05 * W for q in kept):
+            return crop, len(parts), True
+        rows = [[q for q in ln.get("parts", [ln]) if any(q is k_ for k_ in kept)] for ln in lines]
+        cen = [(min(q["box"][0] for q in r) + max(q["box"][2] for q in r)) / 2 - cx for r in rows if r]
+        if cen and all(abs(c_) > 0.12 * W for c_ in cen) and (all(c_ > 0 for c_ in cen) or all(c_ < 0 for c_ in cen)):
             return crop, len(parts), True
     if not drop:
         return crop, 0, False
     if len(drop) >= len(parts):
         return crop, len(parts), True
     out = crop.copy()
+    keepm = np.zeros(crop.shape[:2], bool)                 # never paint over the letters that stay
+    for q in parts:
+        if not any(q is d_ for d_ in drop):
+            x0, y0, x1, y1 = (int(round(t)) for t in q["box"])
+            keepm[max(0, y0):max(0, y1), max(0, x0):max(0, x1)] = True
     for pt in drop:
         x0, y0, x1, y1 = (int(round(v)) for v in pt["box"])
         x0, y0 = max(0, x0 - 3), max(0, y0 - 3); x1, y1 = min(crop.shape[1], x1 + 3), min(crop.shape[0], y1 + 3)
         if x1 <= x0 or y1 <= y0:
             continue
         ring = np.concatenate([crop[y0, x0:x1], crop[y1 - 1, x0:x1], crop[y0:y1, x0], crop[y0:y1, x1 - 1]])
-        out[y0:y1, x0:x1] = np.median(ring, axis=0).astype(np.uint8)
+        sub = out[y0:y1, x0:x1]
+        sub[~keepm[y0:y1, x0:x1]] = np.median(ring, axis=0).astype(np.uint8)
     return out, len(drop), False
 
 

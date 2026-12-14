@@ -85,6 +85,19 @@ _side = _card(60, "Casting Esther Kling"); _mid = _card(470, "Casting Esther Kli
 if not pipeline.strip_graphics(_side, _ink, _pe.read(_side), cx=640, W=1280)[2] or \
         pipeline.strip_graphics(_mid, _ink, _pe.read(_mid), cx=640, W=1280)[2]:
     bad.append("credit at the side / subtitle in the middle told apart wrong")
+# a grey logo over a white subtitle ("DOLBY SR" / "That silence"): the logo goes, the subtitle stays
+_lg = np.zeros((170, 1280, 3), np.uint8); _lg[:] = (20, 20, 20)
+for _y, _t, _col in ((60, "DOLBY STEREO", (170, 170, 170)), (140, "That silence", (255, 255, 255))):
+    cv2.putText(_lg, _t, (470, _y), cv2.FONT_HERSHEY_SIMPLEX, 1.3, (0, 0, 0), 9, cv2.LINE_AA)
+    cv2.putText(_lg, _t, (470, _y), cv2.FONT_HERSHEY_SIMPLEX, 1.3, _col, 3, cv2.LINE_AA)
+_o, _n, _al = pipeline.strip_graphics(_lg, _ink, _pe.read(_lg), cx=640, W=1280)
+_tx = " ".join(l["text"] for l in _pe.read(_o))
+if _al or "silence" not in _tx or "DOLBY" in _tx:
+    bad.append(f"grey logo over a subtitle: {_tx!r}")
+# a credit whose every line is centred far to one side
+_cr = _card(90, "Director of Photography Itzik Portal")
+if not pipeline.strip_graphics(_cr, _ink, _pe.read(_cr), cx=640, W=1280)[2]:
+    bad.append("credit from the left edge not skipped")
 if not pipeline._plate({"text": "27-896-35", "color": None}) or pipeline._plate({"text": "1,061,384.", "color": "#ffffff"}):
     bad.append("number plate rule")
 # small marks are decided by the pictures as they are, not the cleaned one (which loses dots, dashes, apostrophes)
