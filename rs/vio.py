@@ -182,7 +182,8 @@ def frames_at(path, w, h, ranges, fps=None, times=None, inline=150):
     if not rs:
         return
     idx = [i for a, b in rs for i in range(a, b + 1)]
-    expr = "select=" + "+".join(f"between(n\\,{a}\\,{b})" for a, b in rs)
+    # quoted, so the commas inside stay part of the expression however ffmpeg reads the option (inline or from a file)
+    expr = "select='" + "+".join(f"between(n,{a},{b})" for a, b in rs) + "'"
     tmp = None
     if len(rs) <= inline:
         vf = ["-vf", expr]
@@ -205,6 +206,13 @@ def frames_at(path, w, h, ranges, fps=None, times=None, inline=150):
                 break
             got += 1
             yield i, np.frombuffer(buf, np.uint8).reshape(h, w, 3)
+        if got == 0 and vf[0] == "-/vf":
+            # an ffmpeg that reads the option differently: the older way to give the filter from a file
+            p.wait(timeout=30)
+            global _NEW_OPT
+            _NEW_OPT = False
+            yield from frames_at(path, w, h, ranges, fps, times, inline)
+            return
         if got < len(idx):
             p.wait(timeout=30)
             err.seek(0)
