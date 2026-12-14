@@ -326,7 +326,7 @@ def run(d, s, log=print, prog=_noop, stage=_noop, live=None):
             g = segs[i]; reg = R[g["r"]]
             th = reg["text_h"] * H
             if g["r"] not in inks:
-                inks[g["r"]] = scan.Ink(th, reg.get("v_fill", 235), s["sens"],
+                inks[g["r"]] = scan.Ink(th, reg.get("v_fill", 235), s["sens"], wide=False,
                                         hues=reg.get("hues", []) if s.get("colour_filter", True) else None)
             X0, Y0, X1, Y1 = crop_box(g, reg, info)
             crop = np.ascontiguousarray(fr[Y0:Y1, X0:X1])
@@ -490,7 +490,7 @@ def reocr(d, ids, s, log=print, prog=_noop):
                                     "conf": sum(l["conf"] for l in lines) / len(lines) if lines else 0.0})
                 boxes = boxes or [ln["box"] for ln in lines]
                 if s["vote"]:
-                    cv_img, _ = clean_variant(crop, scan.Ink(th, reg.get("v_fill", 235), s["sens"],
+                    cv_img, _ = clean_variant(crop, scan.Ink(th, reg.get("v_fill", 235), s["sens"], wide=False,
                                               hues=reg.get("hues", []) if s.get("colour_filter", True) else None), th, boxes)
                     for v, img in (("c", cv_img), ("u", upscaled(crop))):
                         l2 = eng[n].read(img)

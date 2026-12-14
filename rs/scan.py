@@ -132,7 +132,7 @@ class Ink:
     in the subtitles' own colours (learned from the sample frames), sitting side by side in a row like letters
     of a line - a lone bright edge in the picture is none of these."""
 
-    def __init__(self, text_h_px, v_fill, sens=0.5, dark=72, hues=None, rows=True):
+    def __init__(self, text_h_px, v_fill, sens=0.5, dark=72, hues=None, rows=True, wide=True):
         self.th = max(6.0, float(text_h_px))
         # the fill threshold: a little under the subtitles' own brightness; lower with more sensitivity
         self.v_lo = float(np.clip(v_fill - 40 - 50 * sens, 110, 215))
@@ -142,6 +142,8 @@ class Ink:
         self.min_area = max(3, int(0.015 * self.th * self.th))
         self.hues = None if hues is None else [int(h) for h in hues]
         self.rows = rows
+        self.wide = wide                    # drop wide bright areas (scan: yes; the picture to read: no, it
+                                            # would also eat letters standing on a white background)
         self.krow = np.ones((1, max(3, int(round(0.9 * self.th)))), np.uint8)
         w = max(3, int(round(0.3 * self.th)))
         self.kwide = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (w, w))
@@ -163,8 +165,8 @@ class Ink:
             bright &= self._colour_ok(bgr)
         bright = bright.astype(np.uint8)
         # letter strokes are thin: a wide bright area (a white wall or sky) next to the outline is not fill
-        wide = cv2.morphologyEx(bright, cv2.MORPH_OPEN, self.kwide)
-        if wide.any():
+        wide = cv2.morphologyEx(bright, cv2.MORPH_OPEN, self.kwide) if self.wide else None
+        if wide is not None and wide.any():
             bright &= 1 - cv2.dilate(wide, self.k)
         dark = (v <= self.dark).astype(np.uint8)
         m = bright & cv2.dilate(dark, self.k)
