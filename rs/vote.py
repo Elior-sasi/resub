@@ -91,11 +91,42 @@ def rover(base, cands, weights):
     for i in range(n + 1):
         g = gaps[i]
         ins = sum(g.values())
-        if g and max(g.values()) > total - ins:
-            out.append(max(g, key=g.get))
+        if g:
+            best = max(g, key=g.get)
+            need = 0.5 if all(PUNCT.match(ch) for ch in best) else 1.0     # dots that some pictures lose
+            if g[best] >= need * (total - ins) * 0.999:
+                out.append(best)
         if i < n and pos[i]:
-            out.append(max(pos[i], key=pos[i].get))
+            win = max(pos[i], key=pos[i].get)
+            if win == "" and PUNCT.match(base[i]) and pos[i].get(base[i], 0) * 2 >= pos[i][""]:
+                win = base[i]                     # small dots and commas get lost in some pictures: keep them
+            out.append(win)
     return re.sub(r" {2,}", " ", "".join(out)).strip()
+
+
+PUNCT = re.compile(r"[.,!?;:\-\"'…]")
+
+
+def fix_words(text, cands, weights):
+    """A word that is not a real word, where other readings have a real word close to it, takes that word."""
+    toks = list(words.TOKEN.finditer(text))
+    if not toks:
+        return text
+    pool = {}
+    for c, w in zip(cands, weights):
+        for t in set(words.TOKEN.findall(c["text"])):
+            pool[t] = pool.get(t, 0) + w
+    out, last = [], 0
+    for m in toks:
+        t = m.group(0)
+        best = None
+        if words.known(t) is False:
+            alts = [(sim(t, u), pw, u) for u, pw in pool.items() if u != t and words.known(u) and sim(t, u) >= 0.7]
+            if alts:
+                best = max(alts)[2]
+        out.append(text[last:m.start()]); out.append(best or t); last = m.end()
+    out.append(text[last:])
+    return "".join(out)
 
 
 def decide(cands):
@@ -117,6 +148,7 @@ def decide(cands):
             rb, rt = words.ratio(r), words.ratio(text)
             if rb is None or rt is None or rb >= rt:
                 text = r
+    text = fix_words(text, cs, w)
     tot = sum(w) + sum(0.6 for c in cands if not key(c["text"]))     # engines that read nothing count against
     agree = sum(sim(text, cs[j]["text"]) * w[j] for j in range(len(cs))) / tot if tot else 0.0
     conf = round(min(1.0, agree) * (0.5 + 0.5 * best["conf"]), 3)
