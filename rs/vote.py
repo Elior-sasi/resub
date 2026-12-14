@@ -8,13 +8,15 @@ from . import words
 VARIANT_W = {"o": 1.0, "c": 0.9, "u": 1.0}
 ENGINE_W = {"paddle": 1.0, "surya": 1.0, "tesseract": 0.5}   # Tesseract is weaker: a tie-breaker
 QUOTES = str.maketrans({"’": "'", "‘": "'", "`": "'", "´": "'", "“": '"', "”": '"', "״": '"', "׳": "'",
-                        "…": "...", "–": "-", "—": "-", "‐": "-", "‑": "-"})
+                        "…": "...", "–": "-", "—": "-", "‐": "-", "‑": "-", "„": '"', "«": '"', "»": '"',
+                        "‟": '"', "‚": "'", "′": "'", "″": '"'})
 
 
 def clean(text, lang="auto"):
     """Tidy one reading: quotes, spaces, the usual OCR slips in Latin text."""
     t = unicodedata.normalize("NFC", text or "").translate(QUOTES)
     t = re.sub(r"[\u200e\u200f\u202a-\u202e\u2066-\u2069]", "", t)   # direction marks
+    t = re.sub(r"(?<!\w)''|''(?!\w)|(?<=[\u05d0-\u05ea])''(?=[\u05d0-\u05ea])|(?<!\w),,(?=\w)", '"', t)   # " read as two marks
     t = re.sub(r"[\u0591-\u05bd\u05bf\u05c1\u05c2\u05c4\u05c5\u05c7]", "", t)     # no niqqud / cantillation
     out = []
     for ln in t.split("\n"):
@@ -176,11 +178,26 @@ def punct(text, cands, weights):
         r = rover(E(text), [dict(c, text=E(c["text"])) for c, _ in pool], [w for _, w in pool]).replace("…", "...")
         if _bare(r) == _bare(text):                    # only the marks may change here - no letter, no space
             text = r
+    text = quotes(text)
     # an accent read as a comma: "caf,?" -> "café?" (when that is a word)
     text = re.sub(r"\b([^\W\d_]{2,}),(?=[.?!]|$)", lambda m: m.group(1) + "é" if m.group(1).lower() not in ("i",)
                   and words.known(m.group(1) + "é") else m.group(0), text, flags=re.M)
     text = re.sub(r"(?<!\.)\.{4,}|(?<![.\w])\.\.(?!\.)|(?<=\w)\.\.(?!\.)", "...", text)   # ".." / "...." -> "..."
     return "\n".join(DOUBLE.sub("", ln) for ln in text.split("\n"))
+
+
+def quotes(text):
+    """Quote pairs: a quotation opened with " is closed with " - not with ' (a closing " often reads as ');
+    and the other way round. A quote left open across cues (a letter read over several cues) stays open."""
+    out = []
+    for ln in text.split("\n"):
+        if ln.startswith('"') and ln.count('"') == 1 and re.search(r"[\w.,!?]'$", ln):
+            ln = ln[:-1] + '"'
+        elif ln.endswith('"') and ln.count('"') == 1 and re.match(r"^'(?=\w)", ln):
+            ln = '"' + ln[1:]
+        ln = re.sub(r'"\s+([^"\n]*?)\s+"', lambda m: '"' + m.group(1) + '"', ln) if ln.count('"') == 2 else ln
+        out.append(ln)
+    return "\n".join(out)
 
 
 def _bare(t):

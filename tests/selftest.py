@@ -111,6 +111,11 @@ if _d != "You're out?\n- Why do you say that?":
 for _a, _b in (("What caf,?", "What café?"), ("He looks at pictures..", "He looks at pictures..."), ("I.D.?", "I.D.?")):
     if _v.punct(_a, [], []) != _b:
         bad.append(f"marks clean-up: {_a!r} -> {_v.punct(_a, [], [])!r}")
+# quotes: closed with the same mark they open with
+for _a, _b in (("\"I think, therefore I am'", "\"I think, therefore I am\""), ("'Stars Outside\"", "\"Stars Outside\""),
+               ("\"And David sent Joab,", "\"And David sent Joab,"), ("«You pierce like", "\"You pierce like")):
+    if _v.punct(_v.clean(_a), [], []) != _b:
+        bad.append(f"quotes: {_a!r} -> {_v.punct(_v.clean(_a), [], [])!r}")
 # English as subtitles write it
 for _a, _b in (("You re late", "You're late"), ("I don t know", "I don't know"), ("Il ask you", "I'll ask you"),
                ("-l heard.", "- I heard."), ("I feel ill", "I feel ill"), ("What s up?", "What's up?")):
