@@ -174,6 +174,16 @@ def _merge(ranges):
     return rs
 
 
+def _pick_expr(rs):
+    """A binary search over the sorted ranges: if(lt(n,mid),left,right). New ffmpeg builds refuse an expression
+    nested more than ~100 deep (a flat a+b+c+... of a film's cues), and this one is evaluated in ~log2 steps."""
+    if len(rs) == 1:
+        a, b = rs[0]
+        return f"between(n,{a},{b})"
+    m = len(rs) // 2
+    return f"if(lt(n,{rs[m][0]}),{_pick_expr(rs[:m])},{_pick_expr(rs[m:])})"
+
+
 def frames_at(path, w, h, ranges, fps=None, times=None, inline=150):
     """Only the frames in `ranges` [(a, b) inclusive], as (index, frame). One decode pass, picked by frame number;
     the frames in between are decoded but never converted or sent. Many ranges (a whole film's cues) go to ffmpeg
@@ -183,7 +193,7 @@ def frames_at(path, w, h, ranges, fps=None, times=None, inline=150):
         return
     idx = [i for a, b in rs for i in range(a, b + 1)]
     # quoted, so the commas inside stay part of the expression however ffmpeg reads the option (inline or from a file)
-    expr = "select='" + "+".join(f"between(n,{a},{b})" for a, b in rs) + "'"
+    expr = "select='" + _pick_expr(rs) + "'"
     tmp = None
     if len(rs) <= inline:
         vf = ["-vf", expr]
