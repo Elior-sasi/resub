@@ -150,30 +150,65 @@ def count_frames(path):
         return 0
 
 
-def frames_at(path, w, h, ranges):
-    """Only the frames in `ranges` [(a, b) inclusive], as (index, frame). One decode pass; the frames
-    in between are decoded by ffmpeg but never converted or sent (fast on long videos)."""
+def _start_time(path):
+    out = subprocess.run([FFPROBE, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=start_time",
+                          "-of", "csv=p=0", path], capture_output=True, text=True, encoding="utf-8", errors="replace",
+                         **NOWIN).stdout
+    try:
+        return float((out or "0").strip().split(",")[0])
+    except ValueError:
+        return 0.0
+
+
+def _merge(ranges):
     rs = []
     for a, b in sorted(ranges):
         if rs and a <= rs[-1][1] + 1:
             rs[-1][1] = max(rs[-1][1], b)
         else:
             rs.append([a, b])
+    return rs
+
+
+def frames_at(path, w, h, ranges, fps=None, times=None, chunk=150):
+    """Only the frames in `ranges` [(a, b) inclusive], as (index, frame).
+    Few ranges: one pass, picked by frame number. Many (a whole film's cues): in chunks of `chunk` ranges,
+    each starting with a seek just before its first frame and picking by time - one expression with
+    thousands of terms is too long for the Windows command line and slow to evaluate on every frame."""
+    rs = _merge(ranges)
     if not rs:
         return
-    idx = [i for a, b in rs for i in range(a, b + 1)]
-    expr = "+".join(f"between(n\\,{a}\\,{b})" for a, b in rs)
-    cmd = [FFMPEG, "-v", "error", "-i", path, "-map", "0:v:0", "-vf", f"select={expr}", "-fps_mode", "passthrough",
-           "-f", "rawvideo", "-pix_fmt", "bgr24", "-"]
-    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=w * h * 3 * 4, **NOWIN)
+    by_time = len(rs) > chunk
+    groups = [rs[i:i + chunk] for i in range(0, len(rs), chunk)] if by_time else [rs]
+    if by_time:
+        if fps is None:
+            fps = probe(path)["fps"]
+        t0 = _start_time(path)
+        step = 1.0 / fps
+
+        def tt(i):
+            return (times[i] if times and i < len(times) else i * step) + t0
     n = w * h * 3
-    try:
-        for i in idx:
-            buf = p.stdout.read(n)
-            if len(buf) < n:
-                break
-            yield i, np.frombuffer(buf, np.uint8).reshape(h, w, 3)
-    finally:
-        p.stdout.close()
-        p.kill()
-        p.wait()
+    for grp in groups:
+        idx = [i for a, b in grp for i in range(a, b + 1)]
+        if by_time:
+            e = 0.45 * step
+            expr = "+".join(f"between(t\\,{tt(a) - e:.4f}\\,{tt(b) + e:.4f})" for a, b in grp)
+            ss = max(0.0, tt(grp[0][0]) - t0 - 3.0)
+            cmd = [FFMPEG, "-v", "error", "-ss", f"{ss:.3f}", "-copyts", "-i", path, "-map", "0:v:0",
+                   "-vf", f"select={expr}", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"]
+        else:
+            expr = "+".join(f"between(n\\,{a}\\,{b})" for a, b in grp)
+            cmd = [FFMPEG, "-v", "error", "-i", path, "-map", "0:v:0", "-vf", f"select={expr}", "-fps_mode",
+                   "passthrough", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"]
+        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=n * 4, **NOWIN)
+        try:
+            for i in idx:
+                buf = p.stdout.read(n)
+                if len(buf) < n:
+                    break
+                yield i, np.frombuffer(buf, np.uint8).reshape(h, w, 3)
+        finally:
+            p.stdout.close()
+            p.kill()
+            p.wait()

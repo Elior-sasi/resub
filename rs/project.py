@@ -95,3 +95,9 @@ def retime(d, cues):
         if "a" in c and "b" in c:
             c["start"], c["end"] = tm(c["a"], c["b"])
     return cues
+
+
+def frame_times(d):
+    """Each frame's real time for variable frame rate videos, else None (frame / fps is exact)."""
+    timing(d)
+    return vio.load_json(os.path.join(d, "times.json")) if load(d).get("vfr") else None

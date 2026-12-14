@@ -321,7 +321,8 @@ def run(d, s, log=print, prog=_noop, stage=_noop, live=None):
     inks = {}
     W, H = info["width"], info["height"]
     done = 0
-    for f, fr in vio.frames_at(video, W, H, [(f, f) for f in sorted(need)]):
+    for f, fr in vio.frames_at(video, W, H, [(f, f) for f in sorted(need)], fps=info["fps_num"] / info["fps_den"],
+                               times=project.frame_times(d)):
         for i, k in need.get(f, []):
             g = segs[i]; reg = R[g["r"]]
             th = reg["text_h"] * H
@@ -477,7 +478,8 @@ def reocr(d, ids, s, log=print, prog=_noop):
         for k, f in enumerate(fs):
             need.setdefault(f, []).append((c, k))
     done = 0
-    for f, fr in vio.frames_at(video, info["width"], H, [(f, f) for f in sorted(need)]):
+    for f, fr in vio.frames_at(video, info["width"], H, [(f, f) for f in sorted(need)], fps=fps,
+                               times=project.frame_times(d)):
         for c, k in need[f]:
             reg = R.get(c["r"]) or list(R.values())[0]
             th = reg["text_h"] * H
