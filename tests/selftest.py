@@ -87,13 +87,23 @@ if not pipeline.strip_graphics(_side, _ink, _pe.read(_side), cx=640, W=1280)[2] 
     bad.append("credit at the side / subtitle in the middle told apart wrong")
 # a grey logo over a white subtitle ("DOLBY SR" / "That silence"): the logo goes, the subtitle stays
 _lg = np.zeros((170, 1280, 3), np.uint8); _lg[:] = (20, 20, 20)
-for _y, _t, _col in ((60, "DOLBY STEREO", (170, 170, 170)), (140, "That silence", (255, 255, 255))):
-    cv2.putText(_lg, _t, (470, _y), cv2.FONT_HERSHEY_SIMPLEX, 1.3, (0, 0, 0), 9, cv2.LINE_AA)
-    cv2.putText(_lg, _t, (470, _y), cv2.FONT_HERSHEY_SIMPLEX, 1.3, _col, 3, cv2.LINE_AA)
+for _y, _t, _col, _ow, _fw in ((60, "DOLBY STEREO", (175, 175, 175), 4, 2), (140, "That silence", (255, 255, 255), 9, 3)):
+    cv2.putText(_lg, _t, (470, _y), cv2.FONT_HERSHEY_SIMPLEX, 1.3, (0, 0, 0), _ow, cv2.LINE_AA)
+    cv2.putText(_lg, _t, (470, _y), cv2.FONT_HERSHEY_SIMPLEX, 1.3, _col, _fw, cv2.LINE_AA)
 _o, _n, _al = pipeline.strip_graphics(_lg, _ink, _pe.read(_lg), cx=640, W=1280)
 _tx = " ".join(l["text"] for l in _pe.read(_o))
 if _al or "silence" not in _tx or "DOLBY" in _tx:
     bad.append(f"grey logo over a subtitle: {_tx!r}")
+# a subtitle on a pale wall with a thin grey outline has little "ink" - it is still a subtitle, not a sign
+_pw = np.zeros((170, 1280, 3), np.uint8); _pw[:] = (190, 175, 185)
+for _y, _t in ((70, "I'm still mad at you."), (140, "-I know, I'm sorry.")):
+    cv2.putText(_pw, _t, (420, _y), cv2.FONT_HERSHEY_SIMPLEX, 1.3, (110, 100, 110), 6, cv2.LINE_AA)
+    cv2.putText(_pw, _t, (420, _y), cv2.FONT_HERSHEY_SIMPLEX, 1.3, (255, 255, 255), 3, cv2.LINE_AA)
+_o, _n, _al = pipeline.strip_graphics(_pw, _ink, _pe.read(_pw), cx=640, W=1280)
+if _al or _n:
+    bad.append(f"subtitle on a pale wall taken for a sign ({_n} pieces)")
+if not pipeline._junk({"text": "re\n120 2"}) or pipeline._junk({"text": "17."}) or pipeline._junk({"text": "לא"}):
+    bad.append("junk rule")
 # a credit whose every line is centred far to one side
 _cr = _card(90, "Director of Photography Itzik Portal")
 if not pipeline.strip_graphics(_cr, _ink, _pe.read(_cr), cx=640, W=1280)[2]:

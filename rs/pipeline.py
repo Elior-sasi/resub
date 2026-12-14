@@ -114,20 +114,26 @@ def strip_graphics(crop, ink, lines, cx=None, W=None):
         return crop, 0, False
     m = ink.mask(crop)
     v = scan.vmax(crop)
-    cov, fill = [], []
+    cov, fill, light = [], [], []
     for pt in parts:
         x0, y0, x1, y1 = (int(round(q)) for q in pt["box"])
         x0, y0 = max(0, x0), max(0, y0)
         mm = m[y0:y1, x0:x1] if y1 > y0 and x1 > x0 else np.zeros((1, 1), bool)
+        vv = v[y0:y1, x0:x1] if y1 > y0 and x1 > x0 else np.zeros((1, 1), np.uint8)
         cov.append(float(mm.mean()))
-        fill.append(float(np.percentile(v[y0:y1, x0:x1][mm], 75)) if mm.any() else 0.0)
+        fill.append(float(np.percentile(vv[mm], 75)) if mm.any() else 0.0)
+        light.append(float((vv >= 200).mean()))
     top = max(cov)
-    if top < 0.085:
-        return crop, len(parts), True
     lim = max(0.06, 0.6 * top)
-    tf = max(f for f, c in zip(fill, cov) if c >= lim)
-    # a logo next to a subtitle ("DOLBY SR" over "That silence"): letters greyer than the subtitle's white
-    drop = [pt for pt, c, f in zip(parts, cov, fill) if c < lim or f < tf - 30]
+    # dark print on a light background (a screen, a sign): little subtitle ink AND mostly light around it.
+    # Little ink alone is no proof - a subtitle on a pale wall with a thin outline has little ink too.
+    dark_on_light = [c < lim and lt >= 0.45 for c, lt in zip(cov, light)]
+    if all(dark_on_light):
+        return crop, len(parts), True
+    inked = [f for f, c in zip(fill, cov) if c >= lim and f > 0]
+    tf = max(inked) if inked else 0
+    # a logo next to a subtitle ("DOLBY SR" over "That silence"): its letters greyer than the subtitle's white
+    drop = [pt for pt, d_, f, c in zip(parts, dark_on_light, fill, cov) if d_ or (tf and 0 < f and (f < tf - 30 and c < lim or f < tf - 60))]
     if cx is not None and W:
         # credits and signs are laid out side by side ("Wardrobe ...      Make-up ..."); a subtitle line is one
         # piece across the middle of the picture. A row of pieces far apart with none across the middle: layout.
@@ -140,6 +146,13 @@ def strip_graphics(crop, ink, lines, cx=None, W=None):
                 if not mid:
                     return crop, len(parts), True       # a credits card / sign board, not a subtitle
                 drop += [q for q in ps if q not in mid]
+        # small text off to the side of a subtitle (a bus number, a shop sign): smaller than the subtitle's
+        # lines and not across the middle
+        kept = [q for q in parts if not any(q is d_ for d_ in drop)]
+        midp = [q for q in kept if q["box"][0] <= cx + 0.05 * W and q["box"][2] >= cx - 0.05 * W]
+        if midp:
+            hmid = float(np.median([q["box"][3] - q["box"][1] for q in midp]))
+            drop += [q for q in kept if q not in midp and (q["box"][3] - q["box"][1]) < 0.8 * hmid]
         # nothing across the middle at all: a credit or sign at the side ("Casting Esther Kling" bottom left);
         # or every line centred well off the middle ("Director of Photography Itzik Portal" from the left edge)
         kept = [q for q in parts if not any(q is d_ for d_ in drop)]
@@ -628,6 +641,18 @@ def _gone(c, why, R=None):
             "img": c.get("img"), "crop": c.get("crop"), "color": c.get("color")}
 
 
+SHORT_OK = {"ok", "no", "hi", "oh", "ah", "eh", "uh", "um", "so", "go", "me", "us", "we", "he", "ha", "yo"}
+
+
+def _junk(c):
+    """Bits of the picture read as text: "11", "re 120 2", "1 1 ふこ a 1" - no run of 3+ letters, not a short
+    word on its own, and not a sentence (a subtitle "17." or "1,061,384." ends like one)."""
+    t = c["text"].strip()
+    if re.search(r"[^\W\d_]{3,}", t) or re.search(r"[.?!…]$", t) or re.search(r"[\u0590-\u05ff\u0600-\u06ff]{2,}", t):
+        return False
+    return not all(w.lower() in SHORT_OK for w in re.findall(r"[^\W\d_]+", t)) or not re.search(r"[^\W\d_]", t)
+
+
 def build(segs, regs, info, lang, d, s=None, removed=None):
     """removed: filled with what was taken out as not subtitles (the end report can bring them back)."""
     tm = project.timing(d)
@@ -647,6 +672,15 @@ def build(segs, regs, info, lang, d, s=None, removed=None):
     for c in items:
         p = merged[-1] if merged else None
         gap = c["a"] - p["b"] if p else 99
+        kp, kc = vote.key(p["text"]) if p else "", vote.key(c["text"])
+        if p and p["r"] == c["r"] and gap < 0 and kc and kp and (kc in kp or kp in kc):
+            # two pieces of one cue on top of each other, one read with a line missing: keep the whole one
+            if len(kc) > len(kp):
+                c["segs"] = p["segs"] + c["segs"]; c["a"] = min(p["a"], c["a"]); c["b"] = max(p["b"], c["b"])
+                merged[-1] = c
+            else:
+                p["segs"] = p["segs"] + c["segs"]; p["b"] = max(p["b"], c["b"])
+            continue
         if p and p["r"] == c["r"] and _same_cue(p["text"], c["text"], gap):
             keep = p if p["conf"] >= c["conf"] else c
             raw = p["raw"] + c["raw"]                  # one vote over the readings of both halves
@@ -660,6 +694,8 @@ def build(segs, regs, info, lang, d, s=None, removed=None):
     if (s or {}).get("graphics", True):
         removed += [_gone(c, "plate") for c in merged if _plate(c)]
         merged = [c for c in merged if not _plate(c)]
+        removed += [_gone(c, "junk") for c in merged if _junk(c)]
+        merged = [c for c in merged if not _junk(c)]
     if (s or {}).get("lang_filter", True):
         kept = lang_filter(merged, lang)
         ids = {id(c) for c in kept}
