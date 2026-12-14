@@ -102,7 +102,7 @@ def clean_variant(crop, ink, th, boxes=None):
     return cv2.cvtColor(img, cv2.COLOR_GRAY2BGR), m
 
 
-def strip_graphics(crop, ink, lines):
+def strip_graphics(crop, ink, lines, cx=None, W=None):
     """Text in the picture that is not the subtitles - a sign or screen with dark letters on a light background,
     a number plate, a bus number - painted over before reading. A subtitle's letters are bright fill with a dark
     edge, so the subtitle ink covers ~10-16% of its box; dark print on a light background leaves almost none
@@ -122,8 +122,26 @@ def strip_graphics(crop, ink, lines):
         return crop, len(parts), True
     lim = max(0.06, 0.6 * top)
     drop = [pt for pt, c in zip(parts, cov) if c < lim]
+    if cx is not None and W:
+        # credits and signs are laid out side by side ("Wardrobe ...      Make-up ..."); a subtitle line is one
+        # piece across the middle of the picture. A row of pieces far apart with none across the middle: layout.
+        th = ink.th
+        for ln in lines:
+            ps = sorted([pt for pt in ln.get("parts", [ln]) if not any(pt is d_ for d_ in drop)], key=lambda q: q["box"][0])
+            gaps = [b["box"][0] - a["box"][2] for a, b in zip(ps, ps[1:])]
+            if gaps and max(gaps) > 3 * th:
+                mid = [q for q in ps if q["box"][0] <= cx + 0.03 * W and q["box"][2] >= cx - 0.03 * W]
+                if not mid:
+                    return crop, len(parts), True       # a credits card / sign board, not a subtitle
+                drop += [q for q in ps if q not in mid]
+        # nothing across the middle at all: a credit or sign at the side ("Casting Esther Kling" bottom left)
+        kept = [q for q in parts if not any(q is d_ for d_ in drop)]
+        if kept and not any(q["box"][0] <= cx + 0.05 * W and q["box"][2] >= cx - 0.05 * W for q in kept):
+            return crop, len(parts), True
     if not drop:
         return crop, 0, False
+    if len(drop) >= len(parts):
+        return crop, len(parts), True
     out = crop.copy()
     for pt in drop:
         x0, y0, x1, y1 = (int(round(v)) for v in pt["box"])
@@ -374,7 +392,7 @@ def run(d, s, log=print, prog=_noop, stage=_noop, live=None):
                 first_lines = eng[rd].read(crop) if rd else det.read(crop)
                 if rd:
                     first[rd] = first_lines
-                clean_crop, ndrop, only = strip_graphics(crop, inks[g["r"]], first_lines)
+                clean_crop, ndrop, only = strip_graphics(crop, inks[g["r"]], first_lines, cx=W / 2 - X0, W=W)
                 if only:
                     g["graphic"] = g.get("graphic", 0) + 1
                     fast_k = []
@@ -562,6 +580,14 @@ def lang_filter(cues, lang):
     return out
 
 
+def _plate(c):
+    """Only digits and marks, and not in the subtitles' white: a number plate or a sign ("27-896-35"). Numbers
+    that are subtitles ("17.", "1,061,384.") are white like the rest."""
+    if re.search(r"[^\W\d_]", c["text"]) or not re.search(r"\d", c["text"]):
+        return False
+    return not c.get("color") or not style.is_white(c["color"])
+
+
 def build(segs, regs, info, lang, d, s=None):
     tm = project.timing(d)
     R = {r["id"]: r for r in regs}
@@ -583,6 +609,8 @@ def build(segs, regs, info, lang, d, s=None):
             continue
         merged.append(c)
     merged.sort(key=lambda c: (c["a"], c["pos"] != "top"))
+    if (s or {}).get("graphics", True):
+        merged = [c for c in merged if not _plate(c)]
     if (s or {}).get("lang_filter", True):
         merged = lang_filter(merged, lang)
     out = []

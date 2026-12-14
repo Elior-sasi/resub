@@ -74,6 +74,19 @@ _txt = " ".join(l["text"] for l in _pe.read(_out))
 print("graphics:", _nd, _only, repr(_txt))
 if _only or "Where" not in _txt or "12" in _txt:
     bad.append(f"sign not painted over: {_txt!r}")
+# a credit at the side ("Casting ...", white with a shadow like a subtitle) is skipped; a subtitle in the middle is not
+def _card(x, txt):
+    im = np.zeros((120, 1280, 3), np.uint8); im[:] = (40, 60, 50)
+    cv2.putText(im, txt, (x, 75), cv2.FONT_HERSHEY_SIMPLEX, 1.3, (0, 0, 0), 9, cv2.LINE_AA)
+    cv2.putText(im, txt, (x, 75), cv2.FONT_HERSHEY_SIMPLEX, 1.3, (255, 255, 255), 3, cv2.LINE_AA)
+    return im
+_ink = _scan.Ink(32, 240, 0.5, wide=False, hues=[])
+_side = _card(60, "Casting Esther Kling"); _mid = _card(470, "Casting Esther Kling")
+if not pipeline.strip_graphics(_side, _ink, _pe.read(_side), cx=640, W=1280)[2] or \
+        pipeline.strip_graphics(_mid, _ink, _pe.read(_mid), cx=640, W=1280)[2]:
+    bad.append("credit at the side / subtitle in the middle told apart wrong")
+if not pipeline._plate({"text": "27-896-35", "color": None}) or pipeline._plate({"text": "1,061,384.", "color": "#ffffff"}):
+    bad.append("number plate rule")
 # lines in another script / gibberish next to real words are taken out; names stay
 _c = [{"id": i, "text": t, "conf": 1, "cands": []} for i, t in enumerate(
     ["What do you think? 12790n\n- Never seen anything like it.\n?9n nxsinmisn xinnn", "Yehoshua Eldad,\nnice to meet you.",
