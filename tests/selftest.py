@@ -59,15 +59,15 @@ elif not he and abs(pj["style"]["size"] - 40) > 4:
 for need in ("Style: Default,", "{\\an8}", "Dialogue:"):
     if need not in ass:
         bad.append("ass lacks " + need)
-# picking frames from a long film: many ranges go in chunks with seeks (one huge expression is too long on Windows)
+# picking frames from a long film: many ranges go to ffmpeg in a file (too long for the Windows command line)
 from rs import vio
 import numpy as np
 want = [(f, f) for f in range(2, 410, 2)]
 info = pj["info"]
 A = {i: fr for i, fr in vio.frames_at(clip, info["width"], info["height"], want)}
-B = {i: fr for i, fr in vio.frames_at(clip, info["width"], info["height"], want, chunk=20)}
+B = {i: fr for i, fr in vio.frames_at(clip, info["width"], info["height"], want, inline=5)}
 if set(A) != set(B) or any(np.abs(A[k].astype(int) - B[k].astype(int)).mean() >= 1 for k in A):
-    bad.append("frames_at in chunks gives other frames")
+    bad.append("frames_at with the filter in a file gives other frames")
 if bad:
     print("FAIL:\n  " + "\n  ".join(bad))
     sys.exit(1)

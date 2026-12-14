@@ -1,5 +1,5 @@
 """Video I/O through ffmpeg pipes - frame exact, no seeking guesswork."""
-import json, subprocess, os
+import json, subprocess, os, re, tempfile
 from fractions import Fraction
 import numpy as np
 
@@ -150,14 +150,18 @@ def count_frames(path):
         return 0
 
 
-def _start_time(path):
-    out = subprocess.run([FFPROBE, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=start_time",
-                          "-of", "csv=p=0", path], capture_output=True, text=True, encoding="utf-8", errors="replace",
-                         **NOWIN).stdout
-    try:
-        return float((out or "0").strip().split(",")[0])
-    except ValueError:
-        return 0.0
+_NEW_OPT = None
+
+
+def _file_opt():
+    """How to give ffmpeg the filter from a file: '-/vf' (ffmpeg 7.1+, master builds) or '-filter_script:v'."""
+    global _NEW_OPT
+    if _NEW_OPT is None:
+        out = subprocess.run([FFMPEG, "-hide_banner", "-version"], capture_output=True, text=True, encoding="utf-8",
+                             errors="replace", **NOWIN).stdout or ""
+        m = re.search(r"ffmpeg version n?(\d+)\.(\d+)", out)
+        _NEW_OPT = (int(m.group(1)), int(m.group(2))) >= (7, 1) if m else True   # N-xxxxx = master build
+    return ["-/vf"] if _NEW_OPT else ["-filter_script:v"]
 
 
 def _merge(ranges):
@@ -170,45 +174,39 @@ def _merge(ranges):
     return rs
 
 
-def frames_at(path, w, h, ranges, fps=None, times=None, chunk=150):
-    """Only the frames in `ranges` [(a, b) inclusive], as (index, frame).
-    Few ranges: one pass, picked by frame number. Many (a whole film's cues): in chunks of `chunk` ranges,
-    each starting with a seek just before its first frame and picking by time - one expression with
-    thousands of terms is too long for the Windows command line and slow to evaluate on every frame."""
+def frames_at(path, w, h, ranges, fps=None, times=None, inline=150):
+    """Only the frames in `ranges` [(a, b) inclusive], as (index, frame). One decode pass, picked by frame number;
+    the frames in between are decoded but never converted or sent. Many ranges (a whole film's cues) go to ffmpeg
+    in a file - written on the command line they pass the Windows limit (WinError 206)."""
     rs = _merge(ranges)
     if not rs:
         return
-    by_time = len(rs) > chunk
-    groups = [rs[i:i + chunk] for i in range(0, len(rs), chunk)] if by_time else [rs]
-    if by_time:
-        if fps is None:
-            fps = probe(path)["fps"]
-        t0 = _start_time(path)
-        step = 1.0 / fps
-
-        def tt(i):
-            return (times[i] if times and i < len(times) else i * step) + t0
+    idx = [i for a, b in rs for i in range(a, b + 1)]
+    expr = "select=" + "+".join(f"between(n\\,{a}\\,{b})" for a, b in rs)
+    tmp = None
+    if len(rs) <= inline:
+        vf = ["-vf", expr]
+    else:
+        fd, tmp = tempfile.mkstemp(prefix="rs_sel_", suffix=".txt")
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(expr)
+        vf = _file_opt() + [tmp]
+    cmd = [FFMPEG, "-v", "error", "-i", path, "-map", "0:v:0"] + vf + ["-fps_mode", "passthrough",
+                                                                       "-f", "rawvideo", "-pix_fmt", "bgr24", "-"]
     n = w * h * 3
-    for grp in groups:
-        idx = [i for a, b in grp for i in range(a, b + 1)]
-        if by_time:
-            e = 0.45 * step
-            expr = "+".join(f"between(t\\,{tt(a) - e:.4f}\\,{tt(b) + e:.4f})" for a, b in grp)
-            ss = max(0.0, tt(grp[0][0]) - t0 - 3.0)
-            cmd = [FFMPEG, "-v", "error", "-ss", f"{ss:.3f}", "-copyts", "-i", path, "-map", "0:v:0",
-                   "-vf", f"select={expr}", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"]
-        else:
-            expr = "+".join(f"between(n\\,{a}\\,{b})" for a, b in grp)
-            cmd = [FFMPEG, "-v", "error", "-i", path, "-map", "0:v:0", "-vf", f"select={expr}", "-fps_mode",
-                   "passthrough", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"]
-        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=n * 4, **NOWIN)
-        try:
-            for i in idx:
-                buf = p.stdout.read(n)
-                if len(buf) < n:
-                    break
-                yield i, np.frombuffer(buf, np.uint8).reshape(h, w, 3)
-        finally:
-            p.stdout.close()
-            p.kill()
-            p.wait()
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=n * 4, **NOWIN)
+    try:
+        for i in idx:
+            buf = p.stdout.read(n)
+            if len(buf) < n:
+                break
+            yield i, np.frombuffer(buf, np.uint8).reshape(h, w, 3)
+    finally:
+        p.stdout.close()
+        p.kill()
+        p.wait()
+        if tmp:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
