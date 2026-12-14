@@ -11,7 +11,8 @@ CFG = os.path.join(CFG_DIR, "settings.json")
 DEF = {"lang": "auto", "paddle": True, "surya": True, "vote": True, "quality": "auto", "sens": 0.5, "min_frames": 6,
        "gpu": True, "tags": True, "colour": "minority", "rtl_marks": False, "overwrite": False, "notify": True,
        "open_maximized": True, "ui_fs": 15, "auto_surya": False, "tesseract": False,
-       "claude": False, "claude_key": "", "claude_model": "claude-sonnet-5-5", "colour_filter": True, "graphics": True, "lang_filter": True}
+       "claude": False, "claude_key": "", "claude_model": "claude-sonnet-5-5", "colour_filter": True, "graphics": True, "lang_filter": True,
+       "subkit_path": ""}
 STATE = {"proj": None, "job": None, "log": [], "running": False, "error": None, "progress": None, "stage": "",
          "t0": 0, "t1": 0, "cancel": False, "cancelled": False, "done_n": 0}
 RANGE = [0.0, 1.0]
@@ -490,6 +491,8 @@ class H(BaseHTTPRequestHandler):
             with LOCK:
                 data = project.cues(d)
                 data["cues"] = b["cues"]
+                if isinstance(b.get("removed"), list):
+                    data["removed"] = b["removed"]
                 data["edited"] = time.time()
                 project.save_cues(d, data)
             return self._send(200, {"ok": True})
@@ -531,6 +534,27 @@ class H(BaseHTTPRequestHandler):
                 srt.write(path, project.retime(d, cues), tags=s["tags"], colour=s["colour"], rtl_marks=s["rtl_marks"])
             log("נשמר: " + path)
             return self._send(200, {"ok": True, "path": path})
+        if u.path == "/api/pick_exe":
+            import webview
+            r = WINDOW.create_file_dialog(webview.OPEN_DIALOG, file_types=("תוכנה (*.exe)", "כל הקבצים (*.*)")) if WINDOW else None
+            return self._send(200, {"path": (list(r)[0] if r else None)})
+        if u.path == "/api/subkit":
+            from . import srt
+            d = STATE["proj"]; p = project.load(d); s = settings()
+            exe = subkit_exe(s.get("subkit_path"))
+            if not exe:
+                return self._send(200, {"ok": False, "error": "SubKit לא נמצא. אפשר לבחור את SubtitleEdit.exe בהגדרות."})
+            path = srt.out_path(p["video"], overwrite=True)
+            srt.write(path, project.retime(d, project.cues(d)["cues"]), tags=s["tags"], colour=s["colour"], rtl_marks=s["rtl_marks"])
+            subprocess.Popen([exe, path], cwd=os.path.dirname(exe), **({"creationflags": 0x00000008} if os.name == "nt" else {}))
+            log("נשמר ונפתח ב-SubKit: " + path)
+            return self._send(200, {"ok": True, "path": path})
+        if u.path == "/api/words":
+            from . import words
+            out = {}
+            for k, t in (b.get("texts") or {}).items():
+                out[k] = sorted({w for w in words.TOKEN.findall(t or "") if words.known(w) is False})
+            return self._send(200, out)
         if u.path == "/api/reveal":
             path = b.get("path") or (project.load(STATE["proj"])["video"] if STATE["proj"] else "")
             if os.name == "nt" and path:
@@ -663,6 +687,30 @@ def _auto_update_check():
             UPDATE["info"] = update.check("")
     except Exception:
         pass
+
+
+def subkit_exe(chosen=None):
+    """SubKit (his own Subtitle Edit build): the path chosen in settings, the registered "open" command, or
+    the installer's folder."""
+    if chosen and os.path.isfile(chosen):
+        return chosen
+    if os.name == "nt":
+        try:
+            import winreg, shlex
+            for key in (r"Software\Classes\Elior.SubtitleEdit.Subtitle\shell\open\command",):
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as k:
+                    cmd = winreg.QueryValue(k, None)
+                exe = cmd.split('"')[1] if cmd.startswith('"') else cmd.split(" ")[0]
+                if os.path.isfile(exe):
+                    return exe
+        except Exception:
+            pass
+    la = os.environ.get("LOCALAPPDATA", "")
+    for rel in (r"Programs\SubtitleEditElior\SubtitleEdit.exe", r"Programs\SubKit\SubKit.exe", r"Programs\SubKit\SubtitleEdit.exe"):
+        f = os.path.join(la, rel)
+        if la and os.path.isfile(f):
+            return f
+    return None
 
 
 def main():

@@ -127,6 +127,14 @@ def _frames_scaled(video, info, idx, sw, sh):
 
 
 # ------------------------------------------------------------------ ink
+def vmax(bgr):
+    """Brightest channel per pixel - with OpenCV (numpy's max over the last axis is ~10x slower)."""
+    if bgr.ndim == 2:
+        return bgr
+    b, g, r = cv2.split(bgr)
+    return cv2.max(cv2.max(b, g), r)
+
+
 class Ink:
     """Letter pixels of burned-in subtitles in one band: bright fill touching a dark edge, in letter-sized pieces,
     in the subtitles' own colours (learned from the sample frames), sitting side by side in a row like letters
@@ -158,8 +166,9 @@ class Ink:
             ok |= np.minimum(dh, 180 - dh) <= 10
         return ok
 
-    def mask(self, bgr):
-        v = bgr.max(axis=2)
+    def mask(self, bgr, v=None):
+        if v is None:
+            v = vmax(bgr)
         bright = v >= self.v_lo
         if self.hues is not None:
             bright &= self._colour_ok(bgr)
@@ -409,9 +418,10 @@ def _run(video, vf, aw, rows, bands, tracks, N, prog, hw, f0=0, tick=None):
             y = 0
             for k, (t, b) in enumerate(zip(tracks, bands)):
                 h = b["y1"] - b["y0"]
-                band = img[y:y + h, b["x0"]:b["x1"]]
-                t.keep(f, band.max(axis=2))
-                m = t.ink.mask(band)
+                band = np.ascontiguousarray(img[y:y + h, b["x0"]:b["x1"]])
+                v = vmax(band)
+                t.keep(f, v)
+                m = t.ink.mask(band, v)
                 t.push(f, m & prev[k] if prev[k] is not None else np.zeros_like(m))
                 prev[k] = m
                 y += h

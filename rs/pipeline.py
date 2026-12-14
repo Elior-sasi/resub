@@ -64,7 +64,8 @@ def crop_box(g, reg, info):
     th = reg["text_h"] * H
     bx0, by0, bx1, by1 = g["band"]
     x0, y0, x1, y1 = g["box"]
-    X0 = int(max(0, (bx0 + x0) / s - 1.2 * th)); X1 = int(min(W, (bx0 + x1 + 1) / s + 1.2 * th))
+    pad = 2.5 * th + g.get("xpad", 0)          # room at the sides: the faint ends of a line must not be cut
+    X0 = int(max(0, (bx0 + x0) / s - pad)); X1 = int(min(W, (bx0 + x1 + 1) / s + pad))
     Y0 = int(max(0, (by0 + y0) / s - 0.6 * th)); Y1 = int(min(H, (by0 + y1 + 1) / s + 0.6 * th))
     return X0, Y0, max(X0 + 8, X1), max(Y0 + 8, Y1)
 
@@ -112,7 +113,7 @@ def strip_graphics(crop, ink, lines, cx=None, W=None):
     if not parts:
         return crop, 0, False
     m = ink.mask(crop)
-    v = crop.max(axis=2)
+    v = scan.vmax(crop)
     cov, fill = [], []
     for pt in parts:
         x0, y0, x1, y1 = (int(round(q)) for q in pt["box"])
@@ -403,14 +404,25 @@ def run(d, s, log=print, prog=_noop, stage=_noop, live=None):
             boxes = None
             first = {}
             only = False
-            if s.get("graphics", True):            # signs, screens and plates in the picture: painted over
-                rd = "paddle" if "paddle" in fast else None
+            rd = "paddle" if "paddle" in fast else None
+            first_lines = eng[rd].read(crop) if rd else det.read(crop)
+            # text running into the side of the picture: the line is longer than the scan saw - widen and
+            # read this cue again from here on (what was read cut short is dropped)
+            touch = any((ln["box"][0] <= 2 and X0 > 0) or (ln["box"][2] >= crop.shape[1] - 3 and X1 < W)
+                        for ln in first_lines)
+            if touch and not g.get("xpad"):
+                g["xpad"] = int(max(3 * th, 0.12 * W))
+                X0, Y0, X1, Y1 = crop_box(g, reg, info)
+                crop = np.ascontiguousarray(fr[Y0:Y1, X0:X1])
                 first_lines = eng[rd].read(crop) if rd else det.read(crop)
-                if rd:
-                    first[rd] = first_lines
+                g["cands"] = []; g["svar"] = []; g["redo_pic"] = True
+            if rd:
+                first[rd] = first_lines
+            if s.get("graphics", True):            # signs, screens and plates in the picture: painted over
                 clean_crop, ndrop, only = strip_graphics(crop, inks[g["r"]], first_lines, cx=W / 2 - X0, W=W)
                 if only:
                     g["graphic"] = g.get("graphic", 0) + 1
+                    g.setdefault("gtext", _text(first_lines))
                     fast_k = []
                 else:
                     fast_k = fast
@@ -423,7 +435,8 @@ def run(d, s, log=print, prog=_noop, stage=_noop, live=None):
                 g["cands"].append({"engine": n, "variant": "o", "k": k, "lines": lines})
                 if n == "paddle":                  # Paddle's boxes are tight; Tesseract's take in picture edges
                     boxes = boxes or [ln["box"] for ln in lines]
-            if k == 0:
+            pic = k == 0 or g.pop("redo_pic", False)  # the review picture, its letters, slant and colour
+            if pic:
                 if boxes:                          # the picture for review: just the text, with some room
                     m_ = 0.6 * th
                     tx0 = int(max(0, X0 + min(b[0] for b in boxes) - m_)); tx1 = int(min(W, X0 + max(b[2] for b in boxes) + m_))
@@ -442,7 +455,7 @@ def run(d, s, log=print, prog=_noop, stage=_noop, live=None):
                 for n in fast:
                     g["cands"].append({"engine": n, "variant": "c", "k": k, "lines": eng[n].read(cv_img)})
                     g["cands"].append({"engine": n, "variant": "u", "k": k, "lines": half(eng[n].read(up))})
-                if k == 0:
+                if pic:
                     g["shear"] = style.italic(m)
                     g["color"] = style.colour(crop, m)
                     save_mask(d, i, m, g)
@@ -450,7 +463,7 @@ def run(d, s, log=print, prog=_noop, stage=_noop, live=None):
                     po, pc, pu = (os.path.join(sdir, f"{i}_{k}_{v}.png") for v in "ocu")
                     cv2.imwrite(po, crop); cv2.imwrite(pc, cv_img); cv2.imwrite(pu, up)
                     g["svar"] += [(po, k, "o"), (pc, k, "c"), (pu, k, "u")]
-            if k == 0 and m is None:
+            if pic and m is None:
                 _, m = clean_variant(crop, inks[g["r"]], th, boxes)
                 g["shear"] = style.italic(m); g["color"] = style.colour(crop, m)
                 save_mask(d, i, m, g)
@@ -470,7 +483,8 @@ def run(d, s, log=print, prog=_noop, stage=_noop, live=None):
         shutil.rmtree(sdir, ignore_errors=True)
 
     stage("מאחד ובודק", 0.97, 0.98)
-    cues = build(segs, regs, info, lang, d, s)
+    removed = []
+    cues = build(segs, regs, info, lang, d, s, removed)
     try:                                         # print-check: the subtitles' own typeface decides close calls
         from . import render
         st = render.calibrate(d, cues, info, log=log)
@@ -484,7 +498,9 @@ def run(d, s, log=print, prog=_noop, stage=_noop, live=None):
         L.set(phase="claude", done=0, n=sum(1 for c in cues if c["review"]))
         from . import claude
         claude.check(d, cues, s, log=log, prog=prog)
-    data = {"cues": cues, "made": time.time(), "settings": s, "engines": names, "frames": nf}
+    for r_ in removed:
+        r_["start"], r_["end"] = project.timing(d)(r_["a"], r_["b"])
+    data = {"cues": cues, "made": time.time(), "settings": s, "engines": names, "frames": nf, "removed": removed}
     project.save_cues(d, data)
     rv = sum(1 for c in cues if c["review"])
     log(f"{len(cues)} כתוביות" + (f", {rv} מסומנות לבדיקה" if rv else "") + f" ({round(time.time() - t0)} שניות)")
@@ -503,6 +519,7 @@ def _item(i, g, R):
               "italic": any(l.get("italic") for l in c["lines"])} for c in g["cands"]]
     seen_k = len({c["k"] for c in g["cands"]})
     if g.get("graphic", 0) and g["graphic"] >= seen_k:
+        g["_why"] = "graphic"
         return None                              # a sign or screen in the picture, not a subtitle
     text, conf, best, distinct = vote.decide(cands)
     if not vote.key(text) or conf < 0.3 or (len(vote.key(text)) <= 1 and conf < 0.8):
@@ -590,6 +607,7 @@ def lang_filter(cues, lang):
             c["cands"] = [{"engine": "filter", "variant": "", "text": c["text"], "conf": c["conf"], "votes": 0}] + \
                 [k for k in c["cands"] if k["text"] != c["text"]]
             c["text"] = text
+            c["filtered"] = True
         if odd and not changed:
             c["conf"] = min(c["conf"], 0.6)                      # only words no list knows: have a look
         out.append(c)
@@ -604,11 +622,25 @@ def _plate(c):
     return not c.get("color") or not style.is_white(c["color"])
 
 
-def build(segs, regs, info, lang, d, s=None):
+def _gone(c, why, R=None):
+    return {"a": c["a"], "b": c["b"], "text": c.get("text") or c.get("gtext") or "", "why": why,
+            "r": c.get("r"), "pos": c.get("pos") or ((R or {}).get(c.get("r"), {}).get("pos", "bottom")),
+            "img": c.get("img"), "crop": c.get("crop"), "color": c.get("color")}
+
+
+def build(segs, regs, info, lang, d, s=None, removed=None):
+    """removed: filled with what was taken out as not subtitles (the end report can bring them back)."""
     tm = project.timing(d)
     R = {r["id"]: r for r in regs}
     fps = info["fps_num"] / info["fps_den"]
-    items = [it for it in (_item(i, g, R) for i, g in enumerate(segs)) if it]
+    removed = [] if removed is None else removed
+    items = []
+    for i, g in enumerate(segs):
+        it = _item(i, g, R)
+        if it:
+            items.append(it)
+        elif g.get("_why") == "graphic":
+            removed.append(_gone(dict(g, img=f"s{i}.jpg" if g.get("crop") else None), "graphic", R))
     # one cue cut in two by the picture moving behind it: same text, back to back
     items.sort(key=lambda c: (c["r"], c["a"]))
     merged = []
@@ -626,9 +658,13 @@ def build(segs, regs, info, lang, d, s=None):
         merged.append(c)
     merged.sort(key=lambda c: (c["a"], c["pos"] != "top"))
     if (s or {}).get("graphics", True):
+        removed += [_gone(c, "plate") for c in merged if _plate(c)]
         merged = [c for c in merged if not _plate(c)]
     if (s or {}).get("lang_filter", True):
-        merged = lang_filter(merged, lang)
+        kept = lang_filter(merged, lang)
+        ids = {id(c) for c in kept}
+        removed += [_gone(c, "lang") for c in merged if id(c) not in ids]
+        merged = kept
     out = []
     for n, c in enumerate(merged, 1):
         c["id"] = n

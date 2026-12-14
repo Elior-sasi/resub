@@ -29,6 +29,7 @@ def clean(text, lang="auto"):
             ln = re.sub(r"(?<=[a-z])\|", "l", ln)
             ln = re.sub(r"\s+([,.!?;:])", r"\1", ln)
             ln = re.sub(r"^[-–]\s*(?=\S)", "- ", ln)                       # dialogue dash
+            ln = english(ln)
         ln = re.sub(r"^[\.,'\"_~]{1,2}\s+(?=\w)", "", ln)                 # stray dots before the text
         ln = re.sub(r"^(?:[=*#~_^<>{}\[\]|/\\]+[\s.,]*)+(?=[\w\"'-])", "", ln)   # marks of the picture before the text
         ln = re.sub(r"\s[=*#~^<>{}\[\]|\\]{1,2}\s", " ", ln)
@@ -38,6 +39,37 @@ def clean(text, lang="auto"):
                 ln = m.group(2) + m.group(1)
         out.append(ln)
     return "\n".join(out)
+
+
+_CONTR = [
+    (r"\b(I) m\b", r"\1'm"),
+    (r"\b(you|we|they|You|We|They|who|Who|what|What) re\b", r"\1're"),
+    (r"\b(I|you|we|they|he|she|it|You|We|They|He|She|It|that|That|there|There|who|Who) ll\b", r"\1'll"),
+    (r"\b(I|you|we|they|You|We|They|who|Who|would|could|should|might|must) ve\b", r"\1've"),
+    (r"\b(I|you|we|they|he|she|You|We|They|He|She) d\b", r"\1'd"),
+    (r"\b(it|It|that|That|what|What|he|He|she|She|there|There|here|Here|who|Who|where|Where|let|Let|how|How|"
+     r"everything|Everything|nothing|Nothing|something|Something|everyone|Everyone|one|One) s\b", r"\1's"),
+    (r"\b(do|does|did|is|are|was|were|has|have|had|could|would|should|must|need|ca|wo|ai|might|Do|Does|Did|Is|"
+     r"Are|Was|Were|Has|Have|Had|Could|Would|Should|Must|Need|Ca|Wo|Ai)n t\b", r"\1n't"),
+    (r"\b(don|Don|can|Can|won|Won|isn|Isn|aren|Aren|doesn|Doesn|didn|Didn|wasn|Wasn|weren|Weren|couldn|Couldn|"
+     r"wouldn|Wouldn|shouldn|Shouldn|haven|Haven|hasn|Hasn|hadn|Hadn|ain|Ain|mustn|needn) t\b", r"\1't"),
+    (r"(?<![\w'])Il(?= [a-z])", "I'll"),                     # "Il ask you" - "I'll" read without the mark
+    (r"(?<![\w'])Ill(?= (?:be|do|go|get|ask|tell|take|make|give|see|show|call|talk|come|kill|have|explain|never|"
+     r"just|think|try|find|let|put|stay|wait|keep|pay|buy|bring|help|say|need|marry|send|teach|leave|work|"
+     r"always|still|only|also|look|ever|eat|write|read|kick|break|cut|sleep)\b)", "I'll"),
+    (r"(?<![\w'])Id(?= (?:like|love|rather|better|never|have|be|do|go|say|think|know|kill|give)\b)", "I'd"),
+    (r"(?<![\w'])Ive(?= (?:been|got|had|seen|never|always|told|heard|done|made|known)\b)", "I've"),
+    (r"(?<![\w'])Im(?= [a-z])", "I'm"),
+    (r"(?<![\w'.])l(?=[ ',.?!])", "I"),                       # "-l heard", "l met her" - a lone l is I
+]
+
+
+def english(ln):
+    """English as subtitles write it, where the reading lost a mark or read I as l: "You re" -> "You're",
+    "don t" -> "don't", "Il ask" -> "I'll ask", "-l heard" -> "-I heard"."""
+    for a, b in _CONTR:
+        ln = re.sub(a, b, ln)
+    return ln
 
 
 def key(t):

@@ -111,6 +111,11 @@ if _d != "You're out?\n- Why do you say that?":
 for _a, _b in (("What caf,?", "What café?"), ("He looks at pictures..", "He looks at pictures..."), ("I.D.?", "I.D.?")):
     if _v.punct(_a, [], []) != _b:
         bad.append(f"marks clean-up: {_a!r} -> {_v.punct(_a, [], [])!r}")
+# English as subtitles write it
+for _a, _b in (("You re late", "You're late"), ("I don t know", "I don't know"), ("Il ask you", "I'll ask you"),
+               ("-l heard.", "- I heard."), ("I feel ill", "I feel ill"), ("What s up?", "What's up?")):
+    if _v.clean(_a) != _b:
+        bad.append(f"english: {_a!r} -> {_v.clean(_a)!r}")
 # lines in another script / gibberish next to real words are taken out; names stay
 _c = [{"id": i, "text": t, "conf": 1, "cands": []} for i, t in enumerate(
     ["What do you think? 12790n\n- Never seen anything like it.\n?9n nxsinmisn xinnn", "Yehoshua Eldad,\nnice to meet you.",

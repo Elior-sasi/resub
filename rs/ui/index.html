@@ -323,6 +323,7 @@ table.cmp{width:100%;border-collapse:collapse}table.cmp th,table.cmp td{border-b
 textarea.cue{width:calc(100% - 20px);margin:4px 10px 6px;min-height:84px;background:#141414;border:1px solid var(--line2);border-radius:3px;padding:8px 10px;resize:vertical;font-size:1.45em;line-height:1.35;color:#fff;unicode-bidi:plaintext;text-align:start}
 textarea.cue:focus{border-color:var(--blue);outline:none}
 textarea.lie{display:block;width:100%;min-height:56px;background:#141414;border:2px solid var(--blue);border-radius:3px;padding:6px 8px;resize:vertical;font-size:1.15em;line-height:1.35;color:#fff;unicode-bidi:plaintext;text-align:start}
+.unk{text-decoration:underline wavy #ff8a65;text-underline-offset:3px}.unkrow{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.wpick{display:flex;flex-wrap:wrap;gap:6px;margin:0 10px 8px}.wtok .was{text-decoration:line-through;color:var(--dim)}.rpl{list-style:none;padding:0;margin:0;font-size:1.15em;line-height:2.2}.rpl{min-width:min(560px,80vw)}.rpl li{display:flex;gap:8px;align-items:center;min-height:44px}.rpl li b{min-width:3.5em;text-align:end}.rpl li button{margin-inline-start:auto}.rmt{flex:1}
 .nsl li{display:flex;gap:14px;justify-content:space-between}.nsl{margin:8px 0 0;padding:0 18px;max-height:40vh;overflow:auto;line-height:1.6}.nsl li span[dir=auto]{unicode-bidi:plaintext}
 .cands{list-style:none;margin:0 10px 8px;padding:0;display:flex;flex-direction:column;gap:4px}
 .cand{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;width:100%;background:#1b1b1b;border:1px solid #3a3a3a;border-radius:4px;padding:6px 10px;color:#fff;cursor:pointer;text-align:start;font:inherit;min-height:40px}
@@ -435,6 +436,7 @@ textarea.lie{display:block;width:100%;min-height:56px;background:#141414;border:
   <div class="ph" role="tablist" aria-label="סינון" id="h-proj">
     <button class="tab" role="tab" id="tab-all" aria-selected="true" aria-controls="items">הכול <span id="cnt-all"></span></button>
     <button class="tab" role="tab" id="tab-rv" aria-selected="false" aria-controls="items">לבדיקה <span id="cnt-rv"></span></button>
+    <button class="tab" role="tab" id="tab-unk" aria-selected="false" aria-controls="items" title="כתוביות עם מילה שלא במילון">לא במילון <span id="cnt-unk"></span></button>
     <button class="tab" role="tab" id="tab-top" aria-selected="false" aria-controls="items">למעלה <span id="cnt-top"></span></button>
   </div>
   <div class="ptools"><label class="sr" for="search">חיפוש</label><input class="search" id="search" type="search" placeholder="חיפוש בטקסט" dir="auto"></div>
@@ -496,6 +498,8 @@ textarea.lie{display:block;width:100%;min-height:56px;background:#141414;border:
       <div id="sens-d" class="unit">יותר רגישות מוצאת כתוביות חלשות (צבעים כהים, שקיפות), אבל גם יותר רעש מהתמונה.</div></div>
     <label for="s-colf">צבע הכתוביות</label><label class="chk"><input type="checkbox" id="s-colf" aria-describedby="colf-d"> להתעלם מבהירים בצבעים שהכתוביות לא מופיעות בהם</label>
     <div></div><div id="colf-d" class="unit">הצבעים נלמדים מהפריימים לדוגמה. לבן, אפור וצהוב תמיד נספרים. לכבות אם כתוביות בצבע נדיר נעלמות.</div>
+    <label for="s-subkit">SubKit</label><span style="display:flex;gap:6px"><input type="text" id="s-subkit" dir="ltr" placeholder="נמצא לבד - או בחר את SubtitleEdit.exe" style="flex:1" aria-describedby="subkit-d"><button type="button" class="qbtn" id="s-subkit-pick">בחר...</button></span>
+    <div></div><div id="subkit-d" class="unit">הקובץ שנפתח ב"פתח ב-SubKit". ריק = התקנה רגילה.</div>
     <label for="s-graph">טקסט בתמונה</label><label class="chk"><input type="checkbox" id="s-graph" aria-describedby="graph-d"> לדלג על שלטים, מסכים, לוחיות וקרדיטים</label>
     <div></div><div id="graph-d" class="unit">אותיות כהות על רקע בהיר (מסך, שלט), מספרים בלבד שאינם בצבע הכתוביות (לוחית), וטקסט בצד התמונה או בטורים (קרדיטים) - אינם כתוביות.</div>
     <label for="s-langf">שפה</label><label class="chk"><input type="checkbox" id="s-langf" aria-describedby="langf-d"> להוציא שורות בשפה אחרת ושורות בלי מילים</label>
@@ -533,6 +537,16 @@ textarea.lie{display:block;width:100%;min-height:56px;background:#141414;border:
 <dialog id="d-log" aria-labelledby="dl-h"><h2 class="dh" id="dl-h">יומן פעולות</h2><div class="db"><div id="logbox" tabindex="0"></div></div><div class="df"><button type="button" class="qbtn" id="log-copy">העתק</button><button class="cta" data-close>סגור</button></div></dialog>
 <dialog id="d-upd" aria-labelledby="du-h"><h2 class="dh" id="du-h">עדכונים</h2><div class="db"><p id="upd-msg" role="status"></p></div><div class="df"><button class="qbtn" data-close>סגור</button><button class="cta" id="upd-go" hidden>עדכן עכשיו</button></div></dialog>
 <dialog id="d-ns" aria-labelledby="dn-h"><h2 class="dh" id="dn-h">לא כתובית</h2><div class="db"><p id="ns-sum" role="status"></p><ul id="ns-items" class="nsl"></ul></div><div class="df"><button class="qbtn" id="ns-one">רק את זו</button><button class="cta" id="ns-all">הסר את כולן</button><button class="qbtn" data-close>ביטול</button></div></dialog>
+<dialog id="d-tm" aria-labelledby="dt-h"><h2 class="dh" id="dt-h">בדיקת תזמון</h2><div class="db">
+  <div class="frm"><label for="tm-min">קצרה מדי - פחות מ</label><span><input type="number" id="tm-min" value="0.7" min="0.2" max="3" step="0.1" style="width:6em"> שניות</span>
+  <label for="tm-gap">רווח מינימלי לבאה</label><span><input type="number" id="tm-gap" value="2" min="0" max="12" step="1" style="width:6em"> פריימים</span></div>
+  <p id="tm-sum" role="status" class="big"></p><ul id="tm-items" class="nsl"></ul>
+  <p class="note" style="padding:0">"תקן" מאריך כתוביות קצרות עד הכתובית הבאה, ומקצר כתובית צמודה כדי להשאיר רווח.</p></div>
+  <div class="df"><button class="qbtn" data-close>סגור</button><button class="qbtn" id="tm-re">בדוק שוב</button><button class="qbtn" id="tm-mark">הצג ברשימה</button><button class="cta" id="tm-fix">תקן הכול</button></div></dialog>
+<dialog id="d-report" aria-labelledby="dr-h"><h2 class="dh" id="dr-h">דוח זיהוי</h2><div class="db"><ul id="rp-rows" class="rpl"></ul></div>
+  <div class="df"><button class="qbtn" data-close>סגור</button><button class="qbtn" id="rp-subkit">פתח ב-SubKit</button><button class="cta" id="rp-export">ייצוא SRT</button></div></dialog>
+<dialog id="d-removed" aria-labelledby="dm-h"><h2 class="dh" id="dm-h">הוסרו - לא כתוביות</h2><div class="db"><p class="note" style="padding:0">אלה זוהו כשלט, מסך, קרדיט, לוחית או שפה אחרת. "החזר" מכניס כתובית למקומה, מסומנת לבדיקה.</p><ul id="rm-items" class="nsl"></ul></div>
+  <div class="df"><button class="qbtn" data-close>סגור</button></div></dialog>
 <dialog id="d-done" aria-labelledby="dd-h"><h2 class="dh" id="dd-h">הזיהוי הסתיים</h2><div class="db"><p id="dd-sum" class="big" role="status"></p><p class="note" style="padding:0">כתוביות שהמנועים לא הסכימו עליהן מסומנות "לבדיקה". Enter עובר לבאה, ואחרי התיקון Enter שוב מסמן אותה כנבדקה.</p></div>
 <div class="df"><button class="qbtn" data-close>סגור</button><button class="qbtn" id="dd-export">ייצוא SRT עכשיו</button><button class="cta" id="dd-review">התחל לבדוק</button></div></dialog>
 
@@ -543,7 +557,7 @@ const el=(tag,attrs={},...kids)=>{const e=document.createElement(tag);for(const[
 const api=async(p,b)=>{const r=await fetch(p,b===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});return r.json()};
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const S={proj:null,data:null,cues:[],fps:24,n:1,frame:0,sel:null,zoom:2,filter:'all',q:'',undo:[],redo:[],editBase:null,
-  liveN:0,liveV:-1,liveOrig:{},range:null,playable:false,regEdit:false,regs:[],running:false,loop:false,lastDone:-1,info:null,shuttle:0,shTimer:null};
+  liveN:0,liveV:-1,liveOrig:{},range:null,playable:false,regEdit:false,regs:[],running:false,loop:false,lastDone:-1,info:null,shuttle:0,shTimer:null,unk:{},removed:[]};
 const vid=$('#vid'),still=$('#still');
 function say(t,err){const m=$('#msg');m.textContent=t;m.classList.toggle('err',!!err)}
 function tc(f){f=Math.max(0,Math.round(f));const r=Math.round(S.fps)||24;const ff=f%r,s=Math.floor(f/r);
@@ -561,9 +575,9 @@ function snap(){return JSON.stringify(S.cues)}
 function beginEdit(){if(S.editBase===null)S.editBase=snap()}
 function endEdit(){if(S.editBase!==null&&S.editBase!==snap()){S.undo.push(S.editBase);if(S.undo.length>200)S.undo.shift();S.redo=[]}S.editBase=null;save()}
 function oneShot(fn){beginEdit();fn();endEdit()}
-function save(delay=400){if(S.running&&S.job==='run'){$('#savestate').textContent='התיקונים יישמרו בסוף הזיהוי';return}clearTimeout(saveT);$('#savestate').textContent='שומר...';$('#savestate').classList.add('busy');
-  saveT=setTimeout(async()=>{saveT=null;await api('/api/cues',{cues:S.cues});$('#savestate').textContent='נשמר';$('#savestate').classList.remove('busy')},delay)}
-async function flush(){if(saveT){clearTimeout(saveT);saveT=null;await api('/api/cues',{cues:S.cues});$('#savestate').textContent='נשמר';$('#savestate').classList.remove('busy')}}
+function save(delay=400){clearTimeout(S.wT);S.wT=setTimeout(checkWords,1200);if(S.running&&S.job==='run'){$('#savestate').textContent='התיקונים יישמרו בסוף הזיהוי';return}clearTimeout(saveT);$('#savestate').textContent='שומר...';$('#savestate').classList.add('busy');
+  saveT=setTimeout(async()=>{saveT=null;await api('/api/cues',{cues:S.cues,removed:S.removed});$('#savestate').textContent='נשמר';$('#savestate').classList.remove('busy')},delay)}
+async function flush(){if(saveT){clearTimeout(saveT);saveT=null;await api('/api/cues',{cues:S.cues,removed:S.removed});$('#savestate').textContent='נשמר';$('#savestate').classList.remove('busy')}}
 function undo(){if(!S.undo.length)return say('אין מה לבטל');S.redo.push(snap());S.cues=JSON.parse(S.undo.pop());save(0);renderAll();say('בוטל')}
 function redo(){if(!S.redo.length)return say('אין מה לבצע שוב');S.undo.push(snap());S.cues=JSON.parse(S.redo.pop());save(0);renderAll();say('בוצע שוב')}
 
@@ -571,7 +585,7 @@ function redo(){if(!S.redo.length)return say('אין מה לבצע שוב');S.un
 async function reload(){const d=await api('/api/project');
   if(d.error){S.proj=null;S.data=null;S.cues=[];showWelcome(true);renderAll();return}
   const first=S.proj!==d.dir;S.proj=d.dir;S.data=d;S.info=d.project.info;S.fps=S.info.fps_num/S.info.fps_den;S.n=d.n_frames||1;
-  S.cues=(d.cues.cues||[]).map(c=>Object.assign({},c));sortCues();S.regs=JSON.parse(JSON.stringify(d.project.regions||[]));S.range=d.project.range||null;showRange();
+  S.cues=(d.cues.cues||[]).map(c=>Object.assign({},c));S.removed=(d.cues.removed||[]).slice();S.unk={};checkWords();sortCues();S.regs=JSON.parse(JSON.stringify(d.project.regions||[]));S.range=d.project.range||null;showRange();
   document.documentElement.style.setProperty('--ar',`${S.info.width}/${S.info.height}`);
   const name=d.project.video.split(/[\\/]/).pop();$('#prog-name').textContent=name;$('#tl-name').textContent=name;$('#workspace').textContent=name;
   $('#dur').textContent=tc(S.n-1);showWelcome(false);
@@ -593,9 +607,9 @@ async function openDir(dir){const r=await api('/api/open',{dir});if(r.error)say(
 
 // ================================================================ list
 function filtered(){const q=S.q.trim().toLowerCase();
-  return live().filter(c=>(S.filter==='all'||S.filter==='rv'&&c.review&&!c.checked||S.filter==='top'&&c.pos==='top')&&(!q||(c.text||'').toLowerCase().includes(q)))}
+  return live().filter(c=>(S.filter==='all'||S.filter==='rv'&&c.review&&!c.checked||S.filter==='top'&&c.pos==='top'||S.filter==='unk'&&(S.unk[c.id]||[]).length||S.filter==='filt'&&c.filtered||S.filter==='tm'&&(S.tmIds||new Set()).has(c.id))&&(!q||(c.text||'').toLowerCase().includes(q)))}
 function renderList(){if(S.listEdit!=null)return;const ul=$('#items');ul.replaceChildren();const L=filtered();
-  $('#cnt-all').textContent=`(${live().length})`;$('#cnt-rv').textContent=`(${live().filter(c=>c.review&&!c.checked).length})`;$('#cnt-top').textContent=`(${live().filter(c=>c.pos==='top').length})`;
+  $('#cnt-all').textContent=`(${live().length})`;$('#cnt-rv').textContent=`(${live().filter(c=>c.review&&!c.checked).length})`;$('#cnt-top').textContent=`(${live().filter(c=>c.pos==='top').length})`;$('#cnt-unk').textContent=`(${live().filter(c=>(S.unk[c.id]||[]).length).length})`;
   if(!S.proj){ul.append(el('li',{class:'note',text:'אין וידאו פתוח'}));return}
   if(!L.length){ul.append(el('li',{class:'note',text:S.cues.length?'אין כתוביות בסינון הזה':'עוד אין כתוביות. לחץ "זהה כתוביות".'}));return}
   const frag=document.createDocumentFragment();
@@ -604,9 +618,9 @@ function renderList(){if(S.listEdit!=null)return;const ul=$('#items');ul.replace
     if(c.pos==='top')chips.push(el('span',{class:'chip top',text:'למעלה'}));if(c.italic)chips.push(el('span',{class:'chip it',text:'נטוי'}));
     if(c.color&&!isWhite(c.color))chips.push(el('span',{class:'chip',style:`color:${c.color}`,text:'צבע'}));
     const b=el('button',{class:'item cue','data-id':c.id,'aria-current':cur?'true':'false',onclick:()=>select(c.id,true),ondblclick:()=>editInList(c.id),title:'לחיצה כפולה או F2 - עריכה כאן',
-      'aria-label':`כתובית ${orderNo(c)}, ${tc(c.a)}. ${c.text}${c.review&&!c.checked?'. לבדיקה':''}`},
+      'aria-label':`כתובית ${orderNo(c)}, ${tc(c.a)}. ${c.text}${c.review&&!c.checked?'. לבדיקה':''}${(S.unk[c.id]||[]).length?'. לא במילון: '+S.unk[c.id].join(', '):''}`},
       c.img?el('img',{src:`/api/crop?img=${encodeURIComponent(c.img)}&d=${encodeURIComponent(S.proj)}`,alt:'',loading:'lazy'}):el('span'),
-      el('span',{},el('span',{class:'tx',text:c.text||'(ריק)',dir:'auto'}),el('span',{class:'meta'},el('span',{text:`#${orderNo(c)}`}),el('span',{text:tc(c.a),dir:'ltr'}),...chips)));
+      el('span',{},el('span',{class:'tx',dir:'auto'},...txNodes(c.text||'(ריק)',S.unk[c.id])),el('span',{class:'meta'},el('span',{text:`#${orderNo(c)}`}),el('span',{text:tc(c.a),dir:'ltr'}),...chips)));
     frag.append(el('li',{},b))}
   ul.append(frag);const cur=ul.querySelector('[aria-current=true]');if(cur)cur.scrollIntoView({block:'nearest'})}
 // ---- edit a cue's text right in the list (double click / F2)
@@ -638,8 +652,70 @@ function notSub(){const c=S.sel!=null&&cue(S.sel);if(!c)return;const sims=likeIt
 function nsDo(all){const L=all?S.nsList:[S.nsList[0]];$('#d-ns').close();const lv=live();const i=lv.indexOf(L[0]);
   oneShot(()=>{for(const x of L)x.deleted=true});const rest=live();const nx=rest.find(x=>x.a>=L[0].a)||rest[rest.length-1];S.sel=nx?nx.id:null;renderAll();
   say(`${L.length===1?'הוסרה כתובית אחת':'הוסרו '+L.length+' כתוביות'} - לא כתוביות (Ctrl+Z מחזיר)`)}
+// ---- words no dictionary knows (marked in the list and the editor)
+async function checkWords(){if(!S.proj||!S.cues.length)return;const t={};for(const c of S.cues)if(!c.deleted)t[c.id]=c.text||'';
+  try{const r=await api('/api/words',{texts:t});S.unk={};for(const k in r)if(r[k].length)S.unk[k]=r[k];
+    if(S.listEdit==null){renderList();if(document.activeElement&&document.activeElement.id!=='i-text')renderInsp()}}catch(e){}}
+function txNodes(text,unk){if(!unk||!unk.length)return[document.createTextNode(text)];const set=new Set(unk);const out=[];let last=0;
+  const rx=/[\p{L}\p{M}']+/gu;let m;while((m=rx.exec(text))){if(set.has(m[0])){if(m.index>last)out.push(document.createTextNode(text.slice(last,m.index)));
+    out.push(el('span',{class:'unk',text:m[0]}));last=m.index+m[0].length}}
+  if(last<text.length)out.push(document.createTextNode(text.slice(last)));return out}
+
+// ---- take one word (or a few) from another engine's reading
+function toks(t){const out=[];const rx=/\S+/g;let m;while((m=rx.exec(t)))out.push({w:m[0],i:m.index});return out}
+function nrm(w){return w.toLowerCase().replace(/[^\p{L}\p{N}]/gu,'')}
+function diffTok(A,B){const n=A.length,m=B.length,L=Array.from({length:n+1},()=>new Int16Array(m+1));
+  for(let i=n-1;i>=0;i--)for(let j=m-1;j>=0;j--)L[i][j]=A[i].w===B[j].w?L[i+1][j+1]+1:Math.max(L[i+1][j],L[i][j+1]);
+  const ops=[];let i=0,j=0,i0=0,j0=0;const flush=()=>{if(i>i0||j>j0)ops.push([i0,i,j0,j])};
+  while(i<n&&j<m){if(A[i].w===B[j].w){flush();i++;j++;i0=i;j0=j}else if(L[i+1][j]>=L[i][j+1])i++;else j++}
+  i=n;j=m;flush();return ops}
+function wordPicks(c){const cur=toks(c.text||'');const seen=new Set();const box=el('div',{class:'wpick'});let any=false;
+  for(const k of c.cands||[]){if(k.text===c.text)continue;const B=toks(k.text);
+    for(const[i1,i2,j1,j2]of diffTok(cur,B)){if(j2<=j1)continue;const rep=B.slice(j1,j2).map(x=>x.w).join(' ');const was=cur.slice(i1,i2).map(x=>x.w).join(' ');
+      const key=i1+'|'+i2+'|'+rep;if(seen.has(key)||nrm(rep)===''||rep===was)continue;seen.add(key);any=true;
+      box.append(el('button',{class:'mini wtok',dir:'auto','aria-label':was?`החלף "${was}" ב-"${rep}"`:`הוסף "${rep}"`,title:was?`במקום: ${was}`:'הוספה',
+        onclick:()=>{const t=c.text||'';const s=i1<cur.length?cur[i1].i:t.length;const e=i2>i1?cur[i2-1].i+cur[i2-1].w.length:s;
+          oneShot(()=>{c.text=t.slice(0,s)+rep+(i2>i1?'':' ')+t.slice(e)});renderInsp();renderList();updSubs();save()}},
+        el('span',{class:'was',text:was||'+'}),el('span',{text:' ← '}),el('span',{text:rep})))}}
+  if(!any)return null;return el('div',{},el('p',{class:'note',text:'מילים מקריאות אחרות (לחיצה מחליפה רק אותן):'}),box)}
+
+// ---- timing check: too short to read, or touching the next one
+function tmFind(minS,gap){const out={short:[],touch:[]};const L=live().slice().sort((a,b)=>a.a-b.a);
+  for(let i=0;i<L.length;i++){const c=L[i];if((c.b-c.a+1)/S.fps<minS)out.short.push(c);
+    const nx=L.slice(i+1).find(x=>x.pos===c.pos);if(nx&&nx.a-c.b-1<gap)out.touch.push(c)}return out}
+function openTiming(){if(!S.proj)return;const r=tmFind(+$('#tm-min').value||0.7,+$('#tm-gap').value||2);S.tm=r;
+  $('#tm-sum').textContent=`${r.short.length} קצרות מדי לקריאה, ${r.touch.length} צמודות לכתובית הבאה בלי רווח.`;
+  const ul=$('#tm-items');ul.replaceChildren();for(const c of[...r.short.map(c=>[c,'קצרה']),...r.touch.map(c=>[c,'צמודה'])].slice(0,12)){const[x,why]=c;
+    ul.append(el('li',{},el('button',{class:'mini',text:tc(x.a),dir:'ltr',onclick:()=>{$('#d-tm').close();select(x.id,true)}}),el('span',{class:'unit',text:why}),el('span',{dir:'auto',text:(x.text||'').replace(/\n/g,' / ')})))}
+  openDlg('#d-tm')}
+function tmFix(){const minS=+$('#tm-min').value||0.7,gap=+$('#tm-gap').value||2;let n=0;
+  oneShot(()=>{const L=live().slice().sort((a,b)=>a.a-b.a);
+    for(let i=0;i<L.length;i++){const c=L[i];const nx=L.slice(i+1).find(x=>x.pos===c.pos);const lim=nx?nx.a-gap-1:S.n-1;
+      const want=c.a+Math.ceil(minS*S.fps)-1;if(c.b<want&&lim>c.b){c.b=Math.min(want,lim);n++}
+      if(nx&&nx.a-c.b-1<gap&&nx.a-gap-1>=c.a+Math.ceil(0.3*S.fps)){c.b=nx.a-gap-1;n++}}});
+  $('#d-tm').close();renderAll();say(`תוקנו ${n} זמנים (Ctrl+Z מחזיר)`)}
+function tmMark(){const ids=new Set([...S.tm.short,...S.tm.touch].map(c=>c.id));S.tmIds=ids;$('#d-tm').close();setFilter('tm');say(`${ids.size} כתוביות ברשימה - תזמון לבדיקה`)}
+
+// ---- the end report: what was found, what was taken out (and can come back)
+const WHY={graphic:'שלט / מסך / קרדיט',plate:'לוחית / מספר',lang:'שפה אחרת'};
+function openReport(){if(!S.proj)return;const L=live();const rv=L.filter(c=>c.review&&!c.checked).length,unk=L.filter(c=>(S.unk[c.id]||[]).length).length,
+  filt=L.filter(c=>c.filtered).length,rm=S.removed.length,tm=tmFind(0.7,2);
+  const ul=$('#rp-rows');ul.replaceChildren();
+  const row=(n,label,btn,fn)=>ul.append(el('li',{},el('b',{text:fmt(n)}),el('span',{text:' '+label}),n&&btn?el('button',{class:'qbtn',text:btn,onclick:()=>{$('#d-report').close();fn()}}):el('span')));
+  row(L.length,'כתוביות',null);row(rv,'לבדיקה (המנועים לא הסכימו)','הצג',()=>{setFilter('rv');S.sel=null;markNext()});
+  row(unk,'עם מילה שלא במילון','הצג',()=>setFilter('unk'));row(filt,'שהוצאה מהן שורה (שפה אחרת / בלי מילים)','הצג',()=>setFilter('filt'));
+  row(tm.short.length+tm.touch.length,'עם תזמון לבדיקה','בדיקת תזמון',openTiming);row(rm,'שהוסרו - לא כתוביות','הצג',openRemoved);
+  openDlg('#d-report')}
+function openRemoved(){const ul=$('#rm-items');ul.replaceChildren();
+  S.removed.forEach((r,i)=>ul.append(el('li',{},el('button',{class:'mini',dir:'ltr',text:tc(r.a),onclick:()=>{seek(r.a)}}),el('span',{class:'unit',text:WHY[r.why]||r.why}),
+    el('span',{dir:'auto',class:'rmt',text:(r.text||'(בלי טקסט)').replace(/\n/g,' / ')}),el('button',{class:'mini',text:'החזר',onclick:()=>restoreRemoved(i)}))));
+  if(!S.removed.length)ul.append(el('li',{text:'לא הוסר כלום.'}));openDlg('#d-removed')}
+function restoreRemoved(i){const r=S.removed[i];if(!r)return;const id=Math.max(0,...S.cues.map(c=>c.id))+1;
+  oneShot(()=>{S.cues.push({id,a:r.a,b:r.b,text:r.text||'',pos:r.pos||'bottom',r:r.r||r.pos||'bottom',conf:0.5,review:true,checked:false,cands:[],italic:false,color:r.color||'#ffffff',img:r.img,crop:r.crop,segs:[]});
+    S.removed.splice(i,1);sortCues()});$('#d-removed').close();renderAll();select(id,true);save(0);say('הוחזרה - מסומנת לבדיקה')}
+async function openSubKit(){if(!S.proj)return;await flush();const r=await api('/api/subkit',{});if(r.ok)say('נפתח ב-SubKit: '+r.path);else say(r.error||'לא נפתח',true)}
 function isWhite(h){if(!h)return true;const r=parseInt(h.slice(1,3),16),g=parseInt(h.slice(3,5),16),b=parseInt(h.slice(5,7),16);return Math.min(r,g,b)>=190&&Math.max(r,g,b)-Math.min(r,g,b)<=40}
-function setFilter(f){S.filter=f;for(const[id,v]of[['#tab-all','all'],['#tab-rv','rv'],['#tab-top','top']])$(id).setAttribute('aria-selected',v===f);renderList()}
+function setFilter(f){S.filter=f;for(const[id,v]of[['#tab-all','all'],['#tab-rv','rv'],['#tab-unk','unk'],['#tab-top','top']])$(id).setAttribute('aria-selected',v===f);renderList()}
 
 // ================================================================ inspector
 function renderInsp(){const box=$('#ec');box.replaceChildren();$('#insp-name').textContent='';const c=S.sel!=null?cue(S.sel):null;
@@ -655,11 +731,16 @@ function renderInsp(){const box=$('#ec');box.replaceChildren();$('#insp-name').t
   ta.addEventListener('input',()=>{c.text=ta.value;updSubs();save(800)});
   ta.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();ta.blur()}else if(e.key==='Enter'&&e.ctrlKey){e.preventDefault();ta.blur();markNext()}});
   box.append(ta);
+  const uk=S.unk[c.id]||[];
+  if(uk.length){const p=el('p',{class:'note unkrow'},el('span',{text:'לא במילון: '}));
+    for(const w of uk)p.append(el('button',{class:'mini unkb',dir:'auto',text:w,'aria-label':`בחר בטקסט את המילה ${w}`,onclick:()=>{const i=ta.value.indexOf(w);ta.focus();if(i>=0)ta.setSelectionRange(i,i+w.length)}}));
+    box.append(p)}
   if(c.cands&&c.cands.length>1){box.append(el('p',{class:'note',text:'מה כל מנוע קרא (לחיצה מכניסה לטקסט):'}));
     const ul=el('ul',{class:'cands'});const EN={paddle:'PaddleOCR',surya:'Surya',tesseract:'Tesseract',claude:'Claude',vote:'הצבעה לפי אותיות',render:'בדיקת הדפסה'},VA={o:'מקור',c:'נקי',u:'מוגדל'};
     for(const k of c.cands){ul.append(el('li',{},el('button',{class:'cand','aria-current':k.text===c.text?'true':'false',onclick:()=>{oneShot(()=>{c.text=k.text});renderInsp();renderList();updSubs()}},
       el('span',{class:'ct',text:k.text,dir:'auto'}),el('span',{class:'cm',text:k.engine==='filter'?'לפני סינון - כל מה שנקרא':k.engine==='render'?'בדיקת הדפסה - הכי קרובה לתמונה':k.engine==='claude'?`Claude${k.conf>=1?' (בטוח)':' (לא בטוח)'}`:k.engine==='vote'?EN.vote:`${EN[k.engine]||k.engine} (${VA[k.variant]||k.variant}) · ${Math.round((k.votes||0)*100)}% מהקולות`}))))}
     box.append(ul)}
+  {const wp=wordPicks(c);if(wp)box.append(wp)}
   const g=el('details',{class:'grp',open:true},el('summary',{text:'זמנים'}));
   const trow=(lab,which)=>{const v=el('span',{class:'tcv',text:tc(c[which])});const nud=d=>oneShot(()=>{c[which]=clamp(c[which]+d,0,S.n-1);if(c.a>c.b){if(which==='a')c.b=c.a;else c.a=c.b}fix(c)})||renderAll();
     return el('div',{class:'prop'},el('span',{class:'pl',text:lab}),el('span',{class:'v'},v,
@@ -800,7 +881,7 @@ async function poll(){let s;try{s=await api('/api/status?f='+(document.hasFocus(
     if(s.error)say('שגיאה: '+s.error,true);else if(s.cancelled)say('בוטל');
     if(s.job!=='update'&&S.proj){S.liveCues=S.liveN?S.cues.filter(c=>c.live):null;S.liveN=0;S.liveV=-1;await reload();applyLiveEdits();renderAll();
       if(s.job==='run'&&!s.error&&!s.cancelled){const rv=live().filter(c=>c.review&&!c.checked).length;
-        $('#dd-sum').textContent=`נמצאו ${live().length} כתוביות.`+(rv?` ${rv} מהן מסומנות לבדיקה.`:' המנועים הסכימו על כולן.');$('#dd-review').hidden=!rv;openDlg('#d-done')}}}
+        await checkWords();openReport()}}}
   setTimeout(poll,s.running?600:1200)}
 const fmt=n=>(n||0).toLocaleString('en-US');
 function showLive(s){const L=s.live||{},fig=$('#busy-live');const on=s.running&&(s.job==='run'||s.job==='queue')&&L.v>0;
@@ -847,7 +928,7 @@ $('#qu-go').onclick=async()=>{const r=await api('/api/queue',{act:'start'});if(!
 let SET=null;
 async function openSettings(){const r=await api('/api/settings');SET=r;const s=r.settings;const L=$('#s-lang');L.replaceChildren();
   for(const[k,v]of Object.entries(r.langs))L.append(el('option',{value:k,text:v}));L.value=s.lang;
-  $('#s-paddle').checked=s.paddle;$('#s-colf').checked=s.colour_filter!==false;$('#s-graph').checked=s.graphics!==false;$('#s-langf').checked=s.lang_filter!==false;$('#s-claude').checked=!!s.claude;$('#s-ckey').value=s.claude_key||'';$('#s-cmodel').value=s.claude_model||'claude-sonnet-5-5';$('#s-tess').checked=!!s.tesseract;$('#s-surya').checked=s.surya;$('#s-vote').checked=s.vote;$('#s-quality').value=s.quality;$('#s-sens').value=s.sens;$('#s-minf').value=s.min_frames;
+  $('#s-paddle').checked=s.paddle;$('#s-colf').checked=s.colour_filter!==false;$('#s-graph').checked=s.graphics!==false;$('#s-langf').checked=s.lang_filter!==false;$('#s-subkit').value=s.subkit_path||'';$('#s-claude').checked=!!s.claude;$('#s-ckey').value=s.claude_key||'';$('#s-cmodel').value=s.claude_model||'claude-sonnet-5-5';$('#s-tess').checked=!!s.tesseract;$('#s-surya').checked=s.surya;$('#s-vote').checked=s.vote;$('#s-quality').value=s.quality;$('#s-sens').value=s.sens;$('#s-minf').value=s.min_frames;
   $('#s-gpu').checked=s.gpu;$('#gpu-st').textContent=r.gpu?'(נמצא כרטיס מסך)':'(לא נמצא - רץ על המעבד)';$('#s-tags').checked=s.tags;$('#s-colour').value=s.colour;$('#s-rtl').checked=s.rtl_marks;$('#s-over').checked=s.overwrite;
   $('#s-notify').checked=s.notify;$('#s-max').value=s.open_maximized?'1':'0';$('#s-fs').value=String(s.ui_fs);suryaShow(r.surya);openDlg('#d-settings')}
 function suryaShow(sy){const st=$('#sy-st');$('#sy-i').hidden=sy.ready||sy.state==='installing';$('#sy-r').hidden=!sy.ready;
@@ -857,7 +938,7 @@ function suryaShow(sy){const st=$('#sy-st');$('#sy-i').hidden=sy.ready||sy.state
 $('#sy-i').onclick=async()=>{const r=await api('/api/surya',{act:'install'});suryaShow(r.surya)};
 $('#sy-r').onclick=async()=>{if(!confirm('להסיר את Surya מהמחשב?'))return;const r=await api('/api/surya',{act:'remove'});suryaShow(r.surya)};
 $('#nt-test').onclick=()=>api('/api/notify_test',{});
-$('#s-save').onclick=async()=>{const s={lang:$('#s-lang').value,paddle:$('#s-paddle').checked,colour_filter:$('#s-colf').checked,graphics:$('#s-graph').checked,lang_filter:$('#s-langf').checked,claude:$('#s-claude').checked,claude_key:$('#s-ckey').value.trim(),claude_model:$('#s-cmodel').value,tesseract:$('#s-tess').checked,surya:$('#s-surya').checked,vote:$('#s-vote').checked,quality:$('#s-quality').value,
+$('#s-save').onclick=async()=>{const s={lang:$('#s-lang').value,paddle:$('#s-paddle').checked,colour_filter:$('#s-colf').checked,graphics:$('#s-graph').checked,lang_filter:$('#s-langf').checked,subkit_path:$('#s-subkit').value.trim(),claude:$('#s-claude').checked,claude_key:$('#s-ckey').value.trim(),claude_model:$('#s-cmodel').value,tesseract:$('#s-tess').checked,surya:$('#s-surya').checked,vote:$('#s-vote').checked,quality:$('#s-quality').value,
   sens:+$('#s-sens').value,min_frames:+$('#s-minf').value||6,gpu:$('#s-gpu').checked,tags:$('#s-tags').checked,colour:$('#s-colour').value,rtl_marks:$('#s-rtl').checked,
   overwrite:$('#s-over').checked,notify:$('#s-notify').checked,open_maximized:$('#s-max').value==='1',ui_fs:+$('#s-fs').value};
   if(s.lang==='he'&&!(SET.surya.ready&&s.surya))say('עברית נקראת רק ב-Surya - התקן והפעל אותו',true);
@@ -873,12 +954,12 @@ $('#upd-badge').onclick=()=>checkUpdate(true);$('#upd-go').onclick=async()=>{awa
 function openDlg(id){closeMenu(true);const d=$(id);if(d.open)return;d.showModal();const f=d.querySelector('input,select,textarea,button:not([data-close])');if(f)f.focus()}
 document.addEventListener('click',e=>{if(e.target.matches('[data-close]'))e.target.closest('dialog').close()});
 const MENUS=[
- ['קובץ',[['פתח וידאו...','Ctrl+O',openPick],['תור לתיקייה...','Ctrl+Shift+Q',openQueue],['-'],['ייצוא SRT ליד הווידאו','Ctrl+M',()=>exportSrt(false),'p'],['ייצוא SRT בשם...','Ctrl+Shift+M',()=>exportSrt(true),'p'],['ייצוא ASS - נראה כמו המקור','Ctrl+Alt+M',()=>exportSrt(false,'ass'),'p'],
+ ['קובץ',[['פתח וידאו...','Ctrl+O',openPick],['תור לתיקייה...','Ctrl+Shift+Q',openQueue],['-'],['ייצוא SRT ליד הווידאו','Ctrl+M',()=>exportSrt(false),'p'],['ייצוא SRT בשם...','Ctrl+Shift+M',()=>exportSrt(true),'p'],['ייצוא ASS - נראה כמו המקור','Ctrl+Alt+M',()=>exportSrt(false,'ass'),'p'],['פתח ב-SubKit','Ctrl+Shift+E',openSubKit,'p'],
    ['הצג את הווידאו בתיקייה','',()=>api('/api/reveal',{}),'p'],['-'],['סגור וידאו','Ctrl+W',async()=>{await flush();await api('/api/close',{});await reload()},'p']]],
  ['עריכה',[['בטל','Ctrl+Z',undo],['בצע שוב','Ctrl+Shift+Z',redo],['-'],['כתובית חדשה בסמן','Ctrl+Shift+N',newCue,'p'],['פצל בסמן','Ctrl+K',split,'s'],['מזג עם הבאה','Shift+M',mergeNext,'s'],['מחק כתובית','Delete',delSel,'s'],['נטוי','Ctrl+I',toggleItalic,'s'],
-   ['-'],['סמן כנבדקה ועבור לבאה','Enter',markNext,'p'],['-'],['העדפות...','Ctrl+,',openSettings]]],
+   ['-'],['בדיקת תזמון...','Ctrl+Shift+T',openTiming,'p'],['סמן כנבדקה ועבור לבאה','Enter',markNext,'p'],['-'],['העדפות...','Ctrl+,',openSettings]]],
  ['זיהוי',[['זהה כתוביות','Ctrl+Enter',run,'p'],['קרא שוב את הכתובית','Ctrl+R',()=>S.sel!=null&&reocr([S.sel]),'s'],['קרא שוב את כל מה שלבדיקה','',()=>reocr(live().filter(c=>c.review&&!c.checked).map(c=>c.id)),'p'],['Claude: בדוק את כל מה שלבדיקה','',()=>askClaude(live().filter(c=>c.review&&!c.checked).map(c=>c.id)),'p'],
-   ['-'],['סמן התחלה לחיתוך','I',()=>setRange('in'),'p'],['סמן סוף לחיתוך','O',()=>setRange('out'),'p'],['נקה את החיתוך','Ctrl+Shift+X',()=>setRange('clear'),'p'],['-'],['אזורי הכתוביות','R',()=>regEdit(!S.regEdit),'p']]],
+   ['-'],['סמן התחלה לחיתוך','I',()=>setRange('in'),'p'],['סמן סוף לחיתוך','O',()=>setRange('out'),'p'],['נקה את החיתוך','Ctrl+Shift+X',()=>setRange('clear'),'p'],['-'],['אזורי הכתוביות','R',()=>regEdit(!S.regEdit),'p'],['-'],['דוח זיהוי','Ctrl+Shift+R',openReport,'p'],['מה הוסר - לא כתוביות','',openRemoved,'p']]],
  ['עזרה',[['קיצורי מקלדת','F1',()=>openDlg('#d-help')],['יומן פעולות','',()=>{renderLog();openDlg('#d-log')}],['בדוק עדכונים','',()=>checkUpdate(true)]]]];
 const MB=$('#menubar'),MENU=$('#menu');let openIdx=-1;
 MENUS.forEach(([name],i)=>MB.append(el('button',{class:'mbtn','aria-haspopup':'true','aria-expanded':'false',id:'mb'+i,text:name,onclick:e=>{e.stopPropagation();openIdx===i?closeMenu():openMenu(i,false)},
@@ -897,7 +978,7 @@ document.addEventListener('click',()=>closeMenu(true));
 
 // ================================================================ keys (Premiere-style, by physical key so a Hebrew layout works)
 const KEYS=[['רווח','נגן / עצור'],['J / K / L','אחורה / עצור / קדימה (לחיצה חוזרת מאיצה)'],['← / →','פריים אחורה / קדימה'],['Shift+← / →','5 פריימים'],['↑ / ↓','כתובית קודמת / הבאה'],
- ['I / O','סמן התחלה / סוף לחיתוך - הזיהוי ירוץ רק ביניהם'],['Ctrl+Shift+X','נקה את החיתוך'],['Q / W','תחילת / סוף הכתובית הנבחרת בסמן'],['Enter','סמן כנבדקה ועבור לבאה שלבדיקה'],['F2 או לחיצה כפולה ברשימה','עריכת הטקסט ישירות ברשימה (Enter שומר, Esc מבטל)'],['Tab','עריכה בחלונית המאפיינים'],['Shift+Delete','לא כתובית - להסיר אותה ואת הדומות לה'],['Ctrl+Enter בתוך הטקסט','סיום עריכה ומעבר לבאה'],['Esc','יציאה מהטקסט'],
+ ['I / O','סמן התחלה / סוף לחיתוך - הזיהוי ירוץ רק ביניהם'],['Ctrl+Shift+X','נקה את החיתוך'],['Q / W','תחילת / סוף הכתובית הנבחרת בסמן'],['Enter','סמן כנבדקה ועבור לבאה שלבדיקה'],['F2 או לחיצה כפולה ברשימה','עריכת הטקסט ישירות ברשימה (Enter שומר, Esc מבטל)'],['Tab','עריכה בחלונית המאפיינים'],['Shift+Delete','לא כתובית - להסיר אותה ואת הדומות לה'],['Ctrl+Shift+E','פתח ב-SubKit'],['Ctrl+Shift+T','בדיקת תזמון'],['Ctrl+Shift+R','דוח זיהוי'],['Ctrl+Enter בתוך הטקסט','סיום עריכה ומעבר לבאה'],['Esc','יציאה מהטקסט'],
  ['Ctrl+K','פיצול בסמן'],['Shift+M','מיזוג עם הבאה'],['Delete','מחיקה'],['Ctrl+I','נטוי'],['Ctrl+Shift+N','כתובית חדשה בסמן'],['Ctrl+R','קריאה חוזרת'],
  ['Shift+L','לולאה על הכתובית'],['= / - / \\','זום פנימה / החוצה / התאמה'],['R','אזורי הכתוביות'],['Ctrl+Z / Ctrl+Shift+Z','בטל / בצע שוב'],['Ctrl+Enter','זהה כתוביות'],
  ['Ctrl+M','ייצוא SRT'],['Ctrl+Alt+M','ייצוא ASS בסגנון של הכתוביות המקוריות'],['Ctrl+O','פתח וידאו'],['Ctrl+Shift+Q','תור לתיקייה'],['Ctrl+,','העדפות'],['F1','המסך הזה']];
@@ -915,6 +996,7 @@ document.addEventListener('keydown',e=>{const t=e.target;const typing=t&&(t.tagN
   if(C&&(k==='Enter'||k==='NumpadEnter')){e.preventDefault();return run()}
   if(C&&e.altKey&&k==='KeyM'){e.preventDefault();return exportSrt(false,'ass')}
   if(C&&k==='KeyM'){e.preventDefault();return exportSrt(Sh)}
+  if(C&&Sh&&k==='KeyE'){e.preventDefault();return openSubKit()}if(C&&Sh&&k==='KeyT'){e.preventDefault();return openTiming()}if(C&&Sh&&k==='KeyR'){e.preventDefault();return openReport()}
   if(C&&k==='KeyK'){e.preventDefault();return split()}if(C&&k==='KeyI'){e.preventDefault();return toggleItalic()}
   if(C&&Sh&&k==='KeyN'){e.preventDefault();return newCue()}if(C&&k==='KeyR'){e.preventDefault();return S.sel!=null&&reocr([S.sel])}
   if(C&&k==='KeyW'){e.preventDefault();return MENUS[0][1][7][2]()}
@@ -952,11 +1034,12 @@ $('#t-play').onclick=play;$('#t-back').onclick=()=>{vid.pause();seek(S.frame-1)}
 $('#t-prev').onclick=()=>gotoEdit(-1);$('#t-next').onclick=()=>gotoEdit(1);$('#t-in').onclick=()=>setRange('in');$('#t-out').onclick=()=>setRange('out');$('#t-clr').onclick=()=>setRange('clear');
 $('#t-loop').onclick=()=>{S.loop=!S.loop;$('#t-loop').setAttribute('aria-pressed',S.loop)};$('#t-fs').onclick=fullscreen;
 $('#z-in').onclick=()=>zoomTo(S.zoom*1.5);$('#z-out').onclick=()=>zoomTo(S.zoom/1.5);$('#z-fit').onclick=fit;
-$('#tab-all').onclick=()=>setFilter('all');$('#tab-rv').onclick=()=>setFilter('rv');$('#tab-top').onclick=()=>setFilter('top');
+$('#tab-all').onclick=()=>setFilter('all');$('#tab-rv').onclick=()=>setFilter('rv');$('#tab-top').onclick=()=>setFilter('top');$('#tab-unk').onclick=()=>setFilter('unk');
 $('#search').addEventListener('input',e=>{S.q=e.target.value;renderList()});
 $('#b-nextrv').onclick=markNext;$('#b-new').onclick=newCue;$('#b-log').onclick=()=>{renderLog();openDlg('#d-log')};
 $('#log-copy').onclick=()=>navigator.clipboard&&navigator.clipboard.writeText($('#logbox').textContent);
 $('#show-subs').onchange=e=>{$('#ocrbar').hidden=!e.target.checked;renderTimeline()};
+$('#s-subkit-pick').onclick=async()=>{const r=await api('/api/pick_exe',{});if(r.path)$('#s-subkit').value=r.path};$('#tm-fix').onclick=tmFix;$('#tm-mark').onclick=tmMark;$('#tm-re').onclick=()=>{$('#d-tm').close();openTiming()};$('#rp-export').onclick=()=>{$('#d-report').close();exportSrt(false)};$('#rp-subkit').onclick=()=>{$('#d-report').close();openSubKit()};
 $('#ns-one').onclick=()=>nsDo(false);$('#ns-all').onclick=()=>nsDo(true);
 $('#dd-review').onclick=()=>{$('#d-done').close();setFilter('rv');S.sel=null;markNext()};$('#dd-export').onclick=()=>{$('#d-done').close();exportSrt(false)};
 $('#frame').addEventListener('dblclick',fullscreen);
