@@ -66,7 +66,8 @@ def crop_box(g, reg, info):
     x0, y0, x1, y1 = g["box"]
     pad = 2.5 * th + g.get("xpad", 0)          # room at the sides: the faint ends of a line must not be cut
     X0 = int(max(0, (bx0 + x0) / s - pad)); X1 = int(min(W, (bx0 + x1 + 1) / s + pad))
-    Y0 = int(max(0, (by0 + y0) / s - 0.6 * th)); Y1 = int(min(H, (by0 + y1 + 1) / s + 0.6 * th))
+    # top to bottom: the whole subtitle band - a piece of a cue where the scan saw one line still has two
+    Y0 = int(max(0, min((by0 + y0) / s - 0.6 * th, by0 / s))); Y1 = int(min(H, max((by0 + y1 + 1) / s + 0.6 * th, by1 / s)))
     return X0, Y0, max(X0 + 8, X1), max(Y0 + 8, Y1)
 
 
@@ -406,6 +407,12 @@ def run(d, s, log=print, prog=_noop, stage=_noop, live=None):
                                times=project.frame_times(d)):
         for i, k in need.get(f, []):
             g = segs[i]; reg = R[g["r"]]
+            if g.get("easy") and k != 0:             # its first frames all read the same: enough (but the
+                                                     # review picture comes from frame k=0)
+                g["left"] -= 1
+                if g["left"] == 0:
+                    finished(i)
+                continue
             th = reg["text_h"] * H
             if g["r"] not in inks:
                 inks[g["r"]] = scan.Ink(th, reg.get("v_fill", 235), s["sens"], wide=False,
@@ -481,6 +488,12 @@ def run(d, s, log=print, prog=_noop, stage=_noop, live=None):
                 g["shear"] = style.italic(m); g["color"] = style.colour(crop, m)
                 save_mask(d, i, m, g)
             L.frame(fr, [(X0, Y0, X1, Y1)], masks=[(X0, Y0, m)] if m is not None else ())
+            if "surya" not in names and not g.get("easy"):
+                rd_ = [c_ for c_ in g["cands"] if c_["engine"] == "paddle" and c_["variant"] in ("o", "u")]
+                ks = {c_["k"] for c_ in rd_}
+                if len(ks) >= 2 and len({_text(c_["lines"]) for c_ in rd_}) == 1 and \
+                        all(ln.get("conf", 1) >= 0.95 for c_ in rd_ for ln in c_["lines"]) and _text(rd_[0]["lines"]).strip():
+                    g["easy"] = True
             g["left"] -= 1
             if g["left"] == 0:
                 if "surya" in names:
@@ -557,7 +570,7 @@ def _same_cue(t1, t2, gap):
     if (e1.group() if e1 else "") != (e2.group() if e2 else ""):
         return False                                  # a question, then the answer (or the other way)
     s = vote.sim(t1, t2)
-    return gap <= 1 and s >= 0.85 or gap <= 0 and s >= 0.7
+    return gap <= 1 and s >= 0.85 or gap <= 0 and s >= 0.7 or gap <= 3 and s >= 0.92
 
 
 SCRIPTS = (("hebrew", re.compile(r"[\u0590-\u05FF]")), ("arabic", re.compile(r"[\u0600-\u06FF]")),
@@ -566,6 +579,8 @@ SCRIPTS = (("hebrew", re.compile(r"[\u0590-\u05FF]")), ("arabic", re.compile(r"[
 LANG_SCRIPT = {"en": "latin", "latin": "latin", "he": "hebrew", "ar": "arabic", "ru": "cyrillic", "ko": "hangul",
                "ja": "cjk", "zh": "cjk"}
 GLUED = re.compile(r"^\d{3,}[^\W\d_]{1,3}[.,!?]*$")       # "12790n": a number on a screen read into a word
+MIXED = re.compile(r"^(?=.*\d)(?=.*[^\W\d_])[\w'\"]+[.,!?]*$")  # "SN2N", "n7'np": letters and digits mixed
+ORDINAL = re.compile(r"^\d+(?:st|nd|rd|th|s|am|pm|k|m|km|kg|cm|mm|ml|g|D|th's)?[.,!?]*$", re.I)
 UNITS = {"st", "nd", "rd", "th", "s", "am", "pm", "k", "m", "km", "kg", "cm", "mm", "ml", "g"}
 
 
@@ -596,11 +611,19 @@ def lang_filter(cues, lang):
             if n >= 4 and sc.get(main, 0) / n < 0.4:
                 changed = True; continue                        # another script
             toks = ln.split(" ")
-            keep = [t for t in toks if not (GLUED.match(t) and re.sub(r"[\d.,!?]", "", t).lower() not in UNITS)]
+            wt = [t for t in toks if re.search(r"\w", t)]
+            weird = [t for t in wt if (re.search(r"\d[^\W\d_]|[^\W\d_]\d|\w\"\w", t) or t.count("'") >= 2)
+                     and not ORDINAL.match(t)]               # contractions have one apostrophe - not weird
+            if wt and len(weird) >= max(2, len(wt) / 2):
+                lines.append((ln, True)); odd = True; continue      # "I'7'TIT U"y n7'np" - Hebrew read as Latin
+            keep = [t for t in toks if not (GLUED.match(t) and re.sub(r"[\d.,!?]", "", t).lower() not in UNITS)
+                    and not (MIXED.match(t) and not ORDINAL.match(t) and not words.known(t.strip(".,!?\"'")))]
             if len(keep) != len(toks):
                 changed = True; ln = " ".join(keep).strip()
             if not vote.key(ln):
                 continue
+            if re.fullmatch(r"\d{1,3}", ln.strip()):
+                lines.append((ln, True)); odd = True; continue      # "91" over a line of words
             alpha = [t for t in re.findall(r"[^\W\d_]{3,}", ln)]
             # no real word at all, and (in Latin script) no capital - names are capitalised, "nxsinmisn" is not
             if len(alpha) >= 2 and words.ratio(ln) == 0 and (main != "latin" or not any(t[0].isupper() for t in alpha)):
@@ -673,7 +696,7 @@ def build(segs, regs, info, lang, d, s=None, removed=None):
         p = merged[-1] if merged else None
         gap = c["a"] - p["b"] if p else 99
         kp, kc = vote.key(p["text"]) if p else "", vote.key(c["text"])
-        if p and p["r"] == c["r"] and gap < 0 and kc and kp and (kc in kp or kp in kc):
+        if p and p["r"] == c["r"] and gap <= 3 and kc and kp and (kc in kp or kp in kc):
             # two pieces of one cue on top of each other, one read with a line missing: keep the whole one
             if len(kc) > len(kp):
                 c["segs"] = p["segs"] + c["segs"]; c["a"] = min(p["a"], c["a"]); c["b"] = max(p["b"], c["b"])
