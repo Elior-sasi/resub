@@ -454,7 +454,19 @@ class H(BaseHTTPRequestHandler):
             if not STATE["proj"] or not os.path.isfile(full):
                 return self._send(404, {"error": "not found"})
             with open(full, "rb") as f:
-                return self._send(200, f.read(), "image/jpeg")
+                body = f.read()
+            # a picture is the same until a new run writes it again: let the browser keep it (lists re-draw
+            # often; 1,000 pictures fetched again on every re-draw made the window heavy)
+            self.send_response(200)
+            self.send_header("Content-Type", "image/jpeg")
+            self.send_header("Cache-Control", "max-age=86400")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            try:
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                pass
+            return
         self._send(404, {"error": "?"})
 
     def do_POST(self):
@@ -541,6 +553,9 @@ class H(BaseHTTPRequestHandler):
                 srt.write(path, project.retime(d, cues), tags=s["tags"], colour=s["colour"], rtl_marks=s["rtl_marks"])
             log("נשמר: " + path)
             return self._send(200, {"ok": True, "path": path})
+        if u.path == "/api/log":                      # errors in the window, so a hang leaves a trace
+            log("חלון: " + str(b.get("msg", ""))[:800])
+            return self._send(200, {"ok": True})
         if u.path == "/api/pick_exe":
             import webview
             r = WINDOW.create_file_dialog(webview.OPEN_DIALOG, file_types=("תוכנה (*.exe)", "כל הקבצים (*.*)")) if WINDOW else None
