@@ -438,14 +438,36 @@ def run(d, s, log=print, prog=_noop, stage=_noop, live=None):
                 g["cands"] = []; g["svar"] = []; g["redo_pic"] = True
             # the band was read whole (a line the scan missed still counts); the readers get the rows with text
             # in them - a tall picture with the text small in it reads worse (Surya most of all)
+            missed = False
             if first_lines:
-                ty0 = int(max(0, min(ln["box"][1] for ln in first_lines) - 0.6 * th))
-                ty1 = int(min(crop.shape[0], max(ln["box"][3] for ln in first_lines) + 0.6 * th))
+                py0 = min(ln["box"][1] for ln in first_lines); py1 = max(ln["box"][3] for ln in first_lines)
+                # a line Paddle did not find (a "-Everything." over a bright floor) still has subtitle ink:
+                # rows of ink next to the found lines are kept in the picture, and it is read again
+                ink_rows = inks[g["r"]].mask(crop).sum(axis=1) >= max(3, 0.05 * th)
+                runs, r0 = [], None
+                for yy, on in enumerate(list(ink_rows) + [False]):
+                    if on and r0 is None:
+                        r0 = yy
+                    elif not on and r0 is not None:
+                        if yy - r0 >= 0.3 * th:
+                            runs.append((r0, yy))
+                        r0 = None
+                for a_, b_ in runs:
+                    if b_ <= py0 and py0 - b_ <= 1.2 * th and a_ < py0 - 0.2 * th:
+                        py0 = a_; missed = True
+                for a_, b_ in runs:
+                    if a_ >= py1 and a_ - py1 <= 1.2 * th and b_ > py1 + 0.2 * th:
+                        py1 = b_; missed = True
+                ty0 = int(max(0, py0 - 0.6 * th))
+                ty1 = int(min(crop.shape[0], py1 + 0.6 * th))
                 if ty1 - ty0 >= 8 and (ty0 > 0 or ty1 < crop.shape[0]):
                     crop = np.ascontiguousarray(crop[ty0:ty1]); Y0 += ty0; Y1 = Y0 + crop.shape[0]
                     sh = lambda q: dict(q, box=[q["box"][0], q["box"][1] - ty0, q["box"][2], q["box"][3] - ty0])
                     first_lines = [dict(sh(ln), **({"parts": [sh(q) for q in ln["parts"]]} if "parts" in ln else {}))
                                    for ln in first_lines]
+            if missed:                               # read the tighter picture again: the line may show now
+                first_lines = eng[rd].read(crop) if rd else det.read(crop)
+                g["missed"] = True                   # and no early stop for this cue
             if rd:
                 first[rd] = first_lines
             if s.get("graphics", True):            # signs, screens and plates in the picture: painted over
@@ -498,7 +520,7 @@ def run(d, s, log=print, prog=_noop, stage=_noop, live=None):
                 g["shear"] = style.italic(m); g["color"] = style.colour(crop, m)
                 save_mask(d, i, m, g)
             L.frame(fr, [(X0, Y0, X1, Y1)], masks=[(X0, Y0, m)] if m is not None else ())
-            if "surya" not in names and not g.get("easy"):
+            if "surya" not in names and not g.get("easy") and not g.get("missed"):
                 rd_ = [c_ for c_ in g["cands"] if c_["engine"] == "paddle" and c_["variant"] in ("o", "u")]
                 ks = {c_["k"] for c_ in rd_}
                 if len(ks) >= 2 and len({_text(c_["lines"]) for c_ in rd_}) == 1 and \

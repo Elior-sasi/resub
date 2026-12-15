@@ -51,7 +51,9 @@ def _prompt(c, before, after, lang):
         + (f" (it is in {ln})" if ln else "") + ".\n"
         "Rules: keep the line breaks as in the image; keep the punctuation and dialogue dashes as shown; "
         "Hebrew/Arabic in logical order with punctuation at the end of the sentence; no niqqud; "
-        "do not translate, fix grammar or add words that are not in the image.\n"
+        "do not translate, fix grammar or add words that are not in the image. "
+        "The subtitle font may lack accented letters and draw them wrong (\"café\" printed as \"caf,\"): "
+        "write the word that was meant.\n"
         f"OCR engines read:\n{cands or '- (nothing)'}\n"
         f"Neighbouring subtitles, for context only:\n{ctx}\n"
         'Answer with JSON only: {"text": "<the subtitle>", "sure": true or false}')
@@ -112,7 +114,7 @@ def check(d, cues, s, log=print, prog=None, only=None):
                 prog(done[0] / len(todo))
             if not r or not vote.key(r["text"]):
                 return
-            t = vote.clean(r["text"])
+            t = vote.punct(vote.clean(r["text"]), [], [])    # the same clean-up as the OCR readings ("caf,?" -> "café?")
             ocr = [k["text"] for k in (c.get("cands") or []) if k.get("engine") != "claude"]
             close = max([vote.sim(t, o) for o in ocr] or [0])
             c["cands"] = [{"engine": "claude", "variant": "", "text": t, "conf": 1.0 if r["sure"] else 0.7,
