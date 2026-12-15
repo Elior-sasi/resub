@@ -131,7 +131,14 @@ def job_claude():
         raise RuntimeError("אין מפתח API של Claude - הוסף אותו בהעדפות > מנועים")
     with LOCK:
         data = project.cues(d)
-    claude.check(d, data["cues"], s, log=log, prog=prog, only=ARGS.get("ids"))
+    try:
+        claude.check(d, data["cues"], s, log=log, prog=prog, only=ARGS.get("ids"))
+        data["claude_error"] = None
+    except Exception as e:
+        data["claude_error"] = str(e)
+        with LOCK:
+            project.save_cues(d, data)
+        raise
     with LOCK:
         project.save_cues(d, data)
 

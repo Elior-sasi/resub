@@ -32,6 +32,8 @@ def _post(key, body, timeout=60):
                     raise KeyError_("מפתח ה-API של Claude לא תקין (" + str(e.code) + ")")
                 if e.code in (429, 500, 502, 503, 529):
                     time.sleep(2 * (attempt + 1)); last = msg; continue
+                if e.code in (400, 402) and "credit balance" in msg.lower():
+                    raise KeyError_("אין יתרה בחשבון ה-API של Claude - צריך להוסיף קרדיט ב-console.anthropic.com > Billing")
                 if e.code == 400 and "version" in msg.lower():
                     last = msg; break                      # try the older API version
                 raise RuntimeError(f"Claude API {e.code}: {msg}")

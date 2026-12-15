@@ -529,15 +529,20 @@ def run(d, s, log=print, prog=_noop, stage=_noop, live=None):
             render.refine(d, cues, st, log=log)
     except Exception as e:
         log(f"בדיקת הדפסה דולגה: {e}")
+    claude_err = None
     if s.get("claude") and s.get("claude_key"):
-        stage("Claude בודק את מה שסומן לבדיקה", 0.98, 1.0)
+        stage("Claude בודק" + (" את כל הכתוביות" if s.get("claude_all") else " את מה שסומן לבדיקה"), 0.98, 1.0)
         allc = bool(s.get("claude_all"))
         L.set(phase="claude", done=0, n=len(cues) if allc else sum(1 for c in cues if c["review"]), all=allc)
         from . import claude
-        claude.check(d, cues, s, log=log, prog=prog, only=[c["id"] for c in cues] if allc else None)
+        try:
+            claude.check(d, cues, s, log=log, prog=prog, only=[c["id"] for c in cues] if allc else None)
+        except Exception as e:                         # the cues are ready - Claude's step only adds to them
+            log("בדיקת Claude דולגה: " + str(e))
+            claude_err = str(e)
     for r_ in removed:
         r_["start"], r_["end"] = project.timing(d)(r_["a"], r_["b"])
-    data = {"cues": cues, "made": time.time(), "settings": s, "engines": names, "frames": nf, "removed": removed}
+    data = {"cues": cues, "made": time.time(), "settings": s, "engines": names, "frames": nf, "removed": removed, "claude_error": claude_err}
     project.save_cues(d, data)
     rv = sum(1 for c in cues if c["review"])
     log(f"{len(cues)} כתוביות" + (f", {rv} מסומנות לבדיקה" if rv else "") + f" ({round(time.time() - t0)} שניות)")
@@ -725,6 +730,20 @@ def build(segs, regs, info, lang, d, s=None, removed=None):
             continue
         merged.append(c)
     merged.sort(key=lambda c: (c["a"], c["pos"] != "top"))
+    # a piece taken for a sign right next to a cue with the same text is that cue's end (or start) - e.g. the
+    # picture behind turned bright for a moment: give the time back to the cue, do not list it as removed
+    keep_rm = []
+    for r_ in removed:
+        if r_["why"] != "graphic":
+            keep_rm.append(r_); continue
+        nb = [c for c in merged if c.get("r") == r_.get("r") and -3 <= r_["a"] - c["b"] - 1 <= 3 or
+              c.get("r") == r_.get("r") and -3 <= c["a"] - r_["b"] - 1 <= 3]
+        nb = [c for c in nb if r_.get("text") and vote.sim(c["text"], r_["text"]) >= 0.6]
+        if nb:
+            c = nb[0]; c["a"] = min(c["a"], r_["a"]); c["b"] = max(c["b"], r_["b"])
+        else:
+            keep_rm.append(r_)
+    removed[:] = keep_rm
     if (s or {}).get("graphics", True):
         removed += [_gone(c, "plate") for c in merged if _plate(c)]
         merged = [c for c in merged if not _plate(c)]

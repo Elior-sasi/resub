@@ -323,7 +323,7 @@ table.cmp{width:100%;border-collapse:collapse}table.cmp th,table.cmp td{border-b
 textarea.cue{width:calc(100% - 20px);margin:4px 10px 6px;min-height:84px;background:#141414;border:1px solid var(--line2);border-radius:3px;padding:8px 10px;resize:vertical;font-size:1.45em;line-height:1.35;color:#fff;unicode-bidi:plaintext;text-align:start}
 textarea.cue:focus{border-color:var(--blue);outline:none}
 textarea.lie{display:block;width:100%;min-height:56px;background:#141414;border:2px solid var(--blue);border-radius:3px;padding:6px 8px;resize:vertical;font-size:1.15em;line-height:1.35;color:#fff;unicode-bidi:plaintext;text-align:start}
-.unk{text-decoration:underline wavy #ff8a65;text-underline-offset:3px}.unkrow{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.wpick{display:flex;flex-wrap:wrap;gap:6px;margin:0 10px 8px}.wtok .was{text-decoration:line-through;color:var(--dim)}.rpl{list-style:none;padding:0;margin:0;font-size:1.15em;line-height:2.2}.rpl{min-width:min(560px,80vw)}.rpl li{display:flex;gap:8px;align-items:center;min-height:44px}.rpl li b{min-width:3.5em;text-align:end}.rpl li button{margin-inline-start:auto}.rmt{flex:1}
+.unk{text-decoration:underline wavy #ff8a65;text-underline-offset:3px}.unkrow{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.wpick{display:flex;flex-wrap:wrap;gap:6px;margin:0 10px 8px}.wtok .was{text-decoration:line-through;color:var(--dim)}.rpl{list-style:none;padding:0;margin:0;font-size:1.15em;line-height:2.2}.rpl{min-width:min(560px,80vw)}.rpl li{display:flex;gap:8px;align-items:center;min-height:44px}.rpl li b{min-width:3.5em;text-align:end}.rpl li.warn{color:#ffb4a8;line-height:1.5}.rpl li button{margin-inline-start:auto}.rmt{flex:1}
 .nsl li{display:flex;gap:14px;justify-content:space-between}.nsl{margin:8px 0 0;padding:0 18px;max-height:40vh;overflow:auto;line-height:1.6}.nsl li span[dir=auto]{unicode-bidi:plaintext}
 .cands{list-style:none;margin:0 10px 8px;padding:0;display:flex;flex-direction:column;gap:4px}
 .cand{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;width:100%;background:#1b1b1b;border:1px solid #3a3a3a;border-radius:4px;padding:6px 10px;color:#fff;cursor:pointer;text-align:start;font:inherit;min-height:40px}
@@ -587,7 +587,7 @@ function redo(){if(!S.redo.length)return say('אין מה לבצע שוב');S.un
 async function reload(){const d=await api('/api/project');
   if(d.error){S.proj=null;S.data=null;S.cues=[];showWelcome(true);renderAll();return}
   const first=S.proj!==d.dir;S.proj=d.dir;S.data=d;S.info=d.project.info;S.fps=S.info.fps_num/S.info.fps_den;S.n=d.n_frames||1;
-  S.cues=(d.cues.cues||[]).map(c=>Object.assign({},c));S.removed=(d.cues.removed||[]).slice();S.unk={};checkWords();sortCues();S.regs=JSON.parse(JSON.stringify(d.project.regions||[]));S.range=d.project.range||null;showRange();
+  S.cues=(d.cues.cues||[]).map(c=>Object.assign({},c));S.removed=(d.cues.removed||[]).slice();S.claudeErr=d.cues.claude_error||null;S.unk={};checkWords();sortCues();S.regs=JSON.parse(JSON.stringify(d.project.regions||[]));S.range=d.project.range||null;showRange();
   document.documentElement.style.setProperty('--ar',`${S.info.width}/${S.info.height}`);
   const name=d.project.video.split(/[\\/]/).pop();$('#prog-name').textContent=name;$('#tl-name').textContent=name;$('#workspace').textContent=name;
   $('#dur').textContent=tc(S.n-1);showWelcome(false);
@@ -704,6 +704,7 @@ function openReport(){if(!S.proj)return;const L=live();const rv=L.filter(c=>c.re
   filt=L.filter(c=>c.filtered).length,rm=S.removed.length,tm=tmFind(0.7,2);
   const ul=$('#rp-rows');ul.replaceChildren();
   const row=(n,label,btn,fn)=>ul.append(el('li',{},el('b',{text:fmt(n)}),el('span',{text:' '+label}),n&&btn?el('button',{class:'qbtn',text:btn,onclick:()=>{$('#d-report').close();fn()}}):el('span')));
+  if(S.claudeErr)ul.append(el('li',{class:'warn',role:'alert'},el('b',{text:'!'}),el('span',{text:' Claude לא בדק: '+S.claudeErr})));
   row(L.length,'כתוביות',null);row(rv,'לבדיקה (המנועים לא הסכימו)','הצג',()=>{setFilter('rv');S.sel=null;markNext()});
   row(unk,'עם מילה שלא במילון','הצג',()=>setFilter('unk'));row(filt,'שהוצאה מהן שורה (שפה אחרת / בלי מילים)','הצג',()=>setFilter('filt'));
   row(L.filter(c=>c.claude_fix).length,'ש-Claude תיקן','הצג',()=>setFilter('cfix'));row(L.filter(c=>c.claude_diff&&c.review&&!c.checked).length,'ש-Claude קרא אחרת - לבדיקה','הצג',()=>{setFilter('rv');S.sel=null;markNext()});
