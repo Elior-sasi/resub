@@ -488,6 +488,8 @@ textarea.lie{display:block;width:100%;min-height:56px;background:#141414;border:
       <div id="tess-d" class="unit">מגיע עם התוכנה, כבוי כברירת מחדל. אפשר להדליק לפרק קשה - הוא מוסיף קול בהצבעה, אבל גם מסמן יותר כתוביות לבדיקה.</div>
       <label class="chk"><input type="checkbox" id="s-claude" aria-describedby="cl-d"> Claude בודק את הכתוביות שסומנו לבדיקה</label>
       <div id="cl-d" class="unit">רק הכתוביות שהמנועים לא הסכימו עליהן נשלחות, עם התמונה, מה שכל מנוע קרא והכתוביות שלפני ואחרי. סרט שלם עולה בדרך כלל כמה סנטים. צריך מפתח API מ-console.anthropic.com.</div>
+      <label class="chk"><input type="checkbox" id="s-call" aria-describedby="call-d"> גם כל שאר הכתוביות - כל הסרט</label>
+      <div id="call-d" class="unit">Claude עובר על כל כתובית. כשהוא בטוח וקרוב למה שנקרא - מתקן (מסומן "Claude תיקן"); כשהוא קורא אחרת - הכתובית מסומנת לבדיקה. סרט באורך מלא: כ-2$ עם Sonnet 5.5, כ-10 סנט עם Haiku, כ-4$ עם Opus.</div>
       <label for="s-ckey" class="unit">מפתח API של Claude</label><input type="password" id="s-ckey" dir="ltr" autocomplete="off" spellcheck="false" placeholder="sk-ant-...">
       <label for="s-cmodel" class="unit">מודל</label><select id="s-cmodel"><option value="claude-sonnet-5-5">Sonnet 5.5 (מומלץ)</option><option value="claude-opus-5-5">Opus 5.5 - הכי מדויק, יקר יותר</option><option value="claude-haiku-5-5">Haiku 5.5 - הכי זול</option></select>
       <label class="chk"><input type="checkbox" id="s-vote" aria-describedby="vote-d"> הצבעת מנועים</label>
@@ -607,7 +609,7 @@ async function openDir(dir){const r=await api('/api/open',{dir});if(r.error)say(
 
 // ================================================================ list
 function filtered(){const q=S.q.trim().toLowerCase();
-  return live().filter(c=>(S.filter==='all'||S.filter==='rv'&&c.review&&!c.checked||S.filter==='top'&&c.pos==='top'||S.filter==='unk'&&(S.unk[c.id]||[]).length||S.filter==='filt'&&c.filtered||S.filter==='tm'&&(S.tmIds||new Set()).has(c.id))&&(!q||(c.text||'').toLowerCase().includes(q)))}
+  return live().filter(c=>(S.filter==='all'||S.filter==='rv'&&c.review&&!c.checked||S.filter==='top'&&c.pos==='top'||S.filter==='unk'&&(S.unk[c.id]||[]).length||S.filter==='filt'&&c.filtered||S.filter==='cfix'&&c.claude_fix||S.filter==='tm'&&(S.tmIds||new Set()).has(c.id))&&(!q||(c.text||'').toLowerCase().includes(q)))}
 function renderList(){if(S.listEdit!=null)return;const ul=$('#items');ul.replaceChildren();const L=filtered();
   $('#cnt-all').textContent=`(${live().length})`;$('#cnt-rv').textContent=`(${live().filter(c=>c.review&&!c.checked).length})`;$('#cnt-top').textContent=`(${live().filter(c=>c.pos==='top').length})`;$('#cnt-unk').textContent=`(${live().filter(c=>(S.unk[c.id]||[]).length).length})`;
   if(!S.proj){ul.append(el('li',{class:'note',text:'אין וידאו פתוח'}));return}
@@ -704,6 +706,7 @@ function openReport(){if(!S.proj)return;const L=live();const rv=L.filter(c=>c.re
   const row=(n,label,btn,fn)=>ul.append(el('li',{},el('b',{text:fmt(n)}),el('span',{text:' '+label}),n&&btn?el('button',{class:'qbtn',text:btn,onclick:()=>{$('#d-report').close();fn()}}):el('span')));
   row(L.length,'כתוביות',null);row(rv,'לבדיקה (המנועים לא הסכימו)','הצג',()=>{setFilter('rv');S.sel=null;markNext()});
   row(unk,'עם מילה שלא במילון','הצג',()=>setFilter('unk'));row(filt,'שהוצאה מהן שורה (שפה אחרת / בלי מילים)','הצג',()=>setFilter('filt'));
+  row(L.filter(c=>c.claude_fix).length,'ש-Claude תיקן','הצג',()=>setFilter('cfix'));row(L.filter(c=>c.claude_diff&&c.review&&!c.checked).length,'ש-Claude קרא אחרת - לבדיקה','הצג',()=>{setFilter('rv');S.sel=null;markNext()});
   row(tm.short.length+tm.touch.length,'עם תזמון לבדיקה','בדיקת תזמון',openTiming);row(rm,'שהוסרו - לא כתוביות','הצג',openRemoved);
   openDlg('#d-report')}
 function openRemoved(){const ul=$('#rm-items');ul.replaceChildren();
@@ -891,7 +894,7 @@ function showLive(s){const L=s.live||{},fig=$('#busy-live');const on=s.running&&
     sub.textContent='התיבות הלבנות הן טקסט שנמצא בפריים'}
   else if(L.phase==='scan'){cnt.innerHTML=`סורק כל פריים: <bdi dir="ltr">${fmt(L.done)}</bdi> מתוך <bdi dir="ltr">${fmt(L.total)}</bdi>`;
     sub.textContent=`נמצאו עד עכשיו ${fmt(L.found)} כתוביות`+(L.fps?` · ${fmt(Math.round(L.fps))} פריימים בשנייה`:'')}
-  else if(L.phase==='claude'){cnt.textContent=`Claude בודק ${fmt(L.n)} כתוביות שסומנו לבדיקה`}
+  else if(L.phase==='claude'){cnt.textContent=L.all?`Claude עובר על כל ${fmt(L.n)} הכתוביות`:`Claude בודק ${fmt(L.n)} כתוביות שסומנו לבדיקה`}
   else if(L.phase==='read'){cnt.innerHTML=`קורא את הטקסט: כתובית <bdi dir="ltr">${fmt(L.done)}</bdi> מתוך <bdi dir="ltr">${fmt(L.n)}</bdi>`;
     sub.textContent=`${fmt(L.ncues)} כתוביות מוכנות - אפשר כבר לבדוק אותן`}
   $('#busy-stg').hidden=!!cnt.textContent}
@@ -928,7 +931,7 @@ $('#qu-go').onclick=async()=>{const r=await api('/api/queue',{act:'start'});if(!
 let SET=null;
 async function openSettings(){const r=await api('/api/settings');SET=r;const s=r.settings;const L=$('#s-lang');L.replaceChildren();
   for(const[k,v]of Object.entries(r.langs))L.append(el('option',{value:k,text:v}));L.value=s.lang;
-  $('#s-paddle').checked=s.paddle;$('#s-colf').checked=s.colour_filter!==false;$('#s-graph').checked=s.graphics!==false;$('#s-langf').checked=s.lang_filter!==false;$('#s-subkit').value=s.subkit_path||'';$('#s-claude').checked=!!s.claude;$('#s-ckey').value=s.claude_key||'';$('#s-cmodel').value=s.claude_model||'claude-sonnet-5-5';$('#s-tess').checked=!!s.tesseract;$('#s-surya').checked=s.surya;$('#s-vote').checked=s.vote;$('#s-quality').value=s.quality;$('#s-sens').value=s.sens;$('#s-minf').value=s.min_frames;
+  $('#s-paddle').checked=s.paddle;$('#s-colf').checked=s.colour_filter!==false;$('#s-graph').checked=s.graphics!==false;$('#s-langf').checked=s.lang_filter!==false;$('#s-subkit').value=s.subkit_path||'';$('#s-claude').checked=!!s.claude;$('#s-call').checked=!!s.claude_all;$('#s-ckey').value=s.claude_key||'';$('#s-cmodel').value=s.claude_model||'claude-sonnet-5-5';$('#s-tess').checked=!!s.tesseract;$('#s-surya').checked=s.surya;$('#s-vote').checked=s.vote;$('#s-quality').value=s.quality;$('#s-sens').value=s.sens;$('#s-minf').value=s.min_frames;
   $('#s-gpu').checked=s.gpu;$('#gpu-st').textContent=r.gpu?'(נמצא כרטיס מסך)':'(לא נמצא - רץ על המעבד)';$('#s-tags').checked=s.tags;$('#s-colour').value=s.colour;$('#s-rtl').checked=s.rtl_marks;$('#s-over').checked=s.overwrite;
   $('#s-notify').checked=s.notify;$('#s-max').value=s.open_maximized?'1':'0';$('#s-fs').value=String(s.ui_fs);suryaShow(r.surya);openDlg('#d-settings')}
 function suryaShow(sy){const st=$('#sy-st');$('#sy-i').hidden=sy.ready||sy.state==='installing';$('#sy-r').hidden=!sy.ready;
@@ -938,7 +941,7 @@ function suryaShow(sy){const st=$('#sy-st');$('#sy-i').hidden=sy.ready||sy.state
 $('#sy-i').onclick=async()=>{const r=await api('/api/surya',{act:'install'});suryaShow(r.surya)};
 $('#sy-r').onclick=async()=>{if(!confirm('להסיר את Surya מהמחשב?'))return;const r=await api('/api/surya',{act:'remove'});suryaShow(r.surya)};
 $('#nt-test').onclick=()=>api('/api/notify_test',{});
-$('#s-save').onclick=async()=>{const s={lang:$('#s-lang').value,paddle:$('#s-paddle').checked,colour_filter:$('#s-colf').checked,graphics:$('#s-graph').checked,lang_filter:$('#s-langf').checked,subkit_path:$('#s-subkit').value.trim(),claude:$('#s-claude').checked,claude_key:$('#s-ckey').value.trim(),claude_model:$('#s-cmodel').value,tesseract:$('#s-tess').checked,surya:$('#s-surya').checked,vote:$('#s-vote').checked,quality:$('#s-quality').value,
+$('#s-save').onclick=async()=>{const s={lang:$('#s-lang').value,paddle:$('#s-paddle').checked,colour_filter:$('#s-colf').checked,graphics:$('#s-graph').checked,lang_filter:$('#s-langf').checked,subkit_path:$('#s-subkit').value.trim(),claude:$('#s-claude').checked,claude_all:$('#s-call').checked,claude_key:$('#s-ckey').value.trim(),claude_model:$('#s-cmodel').value,tesseract:$('#s-tess').checked,surya:$('#s-surya').checked,vote:$('#s-vote').checked,quality:$('#s-quality').value,
   sens:+$('#s-sens').value,min_frames:+$('#s-minf').value||6,gpu:$('#s-gpu').checked,tags:$('#s-tags').checked,colour:$('#s-colour').value,rtl_marks:$('#s-rtl').checked,
   overwrite:$('#s-over').checked,notify:$('#s-notify').checked,open_maximized:$('#s-max').value==='1',ui_fs:+$('#s-fs').value};
   if(s.lang==='he'&&!(SET.surya.ready&&s.surya))say('עברית נקראת רק ב-Surya - התקן והפעל אותו',true);
@@ -958,7 +961,7 @@ const MENUS=[
    ['הצג את הווידאו בתיקייה','',()=>api('/api/reveal',{}),'p'],['-'],['סגור וידאו','Ctrl+W',async()=>{await flush();await api('/api/close',{});await reload()},'p']]],
  ['עריכה',[['בטל','Ctrl+Z',undo],['בצע שוב','Ctrl+Shift+Z',redo],['-'],['כתובית חדשה בסמן','Ctrl+Shift+N',newCue,'p'],['פצל בסמן','Ctrl+K',split,'s'],['מזג עם הבאה','Shift+M',mergeNext,'s'],['מחק כתובית','Delete',delSel,'s'],['נטוי','Ctrl+I',toggleItalic,'s'],
    ['-'],['בדיקת תזמון...','Ctrl+Shift+T',openTiming,'p'],['סמן כנבדקה ועבור לבאה','Enter',markNext,'p'],['-'],['העדפות...','Ctrl+,',openSettings]]],
- ['זיהוי',[['זהה כתוביות','Ctrl+Enter',run,'p'],['קרא שוב את הכתובית','Ctrl+R',()=>S.sel!=null&&reocr([S.sel]),'s'],['קרא שוב את כל מה שלבדיקה','',()=>reocr(live().filter(c=>c.review&&!c.checked).map(c=>c.id)),'p'],['Claude: בדוק את כל מה שלבדיקה','',()=>askClaude(live().filter(c=>c.review&&!c.checked).map(c=>c.id)),'p'],
+ ['זיהוי',[['זהה כתוביות','Ctrl+Enter',run,'p'],['קרא שוב את הכתובית','Ctrl+R',()=>S.sel!=null&&reocr([S.sel]),'s'],['קרא שוב את כל מה שלבדיקה','',()=>reocr(live().filter(c=>c.review&&!c.checked).map(c=>c.id)),'p'],['Claude: בדוק את כל מה שלבדיקה','',()=>askClaude(live().filter(c=>c.review&&!c.checked).map(c=>c.id)),'p'],['Claude: עבור על כל הסרט','',()=>askClaude(live().map(c=>c.id)),'p'],
    ['-'],['סמן התחלה לחיתוך','I',()=>setRange('in'),'p'],['סמן סוף לחיתוך','O',()=>setRange('out'),'p'],['נקה את החיתוך','Ctrl+Shift+X',()=>setRange('clear'),'p'],['-'],['אזורי הכתוביות','R',()=>regEdit(!S.regEdit),'p'],['-'],['דוח זיהוי','Ctrl+Shift+R',openReport,'p'],['מה הוסר - לא כתוביות','',openRemoved,'p']]],
  ['עזרה',[['קיצורי מקלדת','F1',()=>openDlg('#d-help')],['יומן פעולות','',()=>{renderLog();openDlg('#d-log')}],['בדוק עדכונים','',()=>checkUpdate(true)]]]];
 const MB=$('#menubar'),MENU=$('#menu');let openIdx=-1;

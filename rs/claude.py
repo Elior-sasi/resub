@@ -1,6 +1,7 @@
 """Claude checks the cues the engines did not agree on: it gets the picture of the cue, what each engine
 read, and the cues before and after it (context), and writes the text. Claude API (an API key from
-console.anthropic.com); only cues marked for review are sent, so a film costs cents."""
+console.anthropic.com); by default only cues marked for review are sent, so a film costs cents; with
+'claude_all' every cue is (about $2 a feature film with Sonnet 5.5)."""
 import base64, json, os, re, threading, time, urllib.request, urllib.error
 from concurrent.futures import ThreadPoolExecutor
 
@@ -115,7 +116,17 @@ def check(d, cues, s, log=print, prog=None, only=None):
             c["cands"] = [{"engine": "claude", "variant": "", "text": t, "conf": 1.0 if r["sure"] else 0.7,
                            "votes": round(close, 3)}] + [k for k in (c.get("cands") or []) if k.get("engine") != "claude"]
             if close < 0.5:                      # far from everything the engines saw: do not trust it alone
+                if not c.get("review") and t != c["text"]:
+                    c["review"] = True; c["claude_diff"] = True     # Claude reads something else: have a look
                 return
+            was_review = bool(c.get("review"))
+            if not was_review and t != c["text"]:
+                # a cue the readings agreed on: Claude changes it only when sure and close to what was read;
+                # otherwise it is marked for review, with Claude's reading as a choice
+                if not (r["sure"] and close >= 0.8):
+                    c["review"] = True; c["claude_diff"] = True
+                    return
+                c["claude_fix"] = True
             if t != c["text"]:
                 changed[0] += 1
             c["text"] = t
@@ -128,5 +139,6 @@ def check(d, cues, s, log=print, prog=None, only=None):
         list(ex.map(one, todo))
     if err:
         raise RuntimeError(err[0])
-    log(f"Claude תיקן {changed[0]} כתוביות, {sum(1 for c in todo if not c.get('review'))} כבר לא צריכות בדיקה")
+    diff = sum(1 for c in todo if c.get("claude_diff"))
+    log(f"Claude עבר על {len(todo)} כתוביות: תיקן {changed[0]}" + (f", {diff} סומנו לבדיקה כי Claude קרא אחרת" if diff else ""))
     return changed[0]

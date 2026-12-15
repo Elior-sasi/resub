@@ -5,7 +5,7 @@ import numpy as np, cv2
 from . import words, vio, scan, ocr, vote, style, project
 
 DEFAULTS = {"lang": "auto", "paddle": True, "surya": True, "vote": True, "quality": "auto", "sens": 0.5,
-            "min_frames": 6, "gpu": True, "picks": 5, "tesseract": False, "claude": False, "claude_key": "", "claude_model": "claude-sonnet-5-5",
+            "min_frames": 6, "gpu": True, "picks": 5, "tesseract": False, "claude": False, "claude_all": False, "claude_key": "", "claude_model": "claude-sonnet-5-5",
             "colour_filter": True, "graphics": True, "lang_filter": True}
 
 
@@ -531,9 +531,10 @@ def run(d, s, log=print, prog=_noop, stage=_noop, live=None):
         log(f"בדיקת הדפסה דולגה: {e}")
     if s.get("claude") and s.get("claude_key"):
         stage("Claude בודק את מה שסומן לבדיקה", 0.98, 1.0)
-        L.set(phase="claude", done=0, n=sum(1 for c in cues if c["review"]))
+        allc = bool(s.get("claude_all"))
+        L.set(phase="claude", done=0, n=len(cues) if allc else sum(1 for c in cues if c["review"]), all=allc)
         from . import claude
-        claude.check(d, cues, s, log=log, prog=prog)
+        claude.check(d, cues, s, log=log, prog=prog, only=[c["id"] for c in cues] if allc else None)
     for r_ in removed:
         r_["start"], r_["end"] = project.timing(d)(r_["a"], r_["b"])
     data = {"cues": cues, "made": time.time(), "settings": s, "engines": names, "frames": nf, "removed": removed}

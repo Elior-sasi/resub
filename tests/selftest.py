@@ -1,3 +1,4 @@
+import os
 """Engine test on a generated clip (tests/make_clip.py): every cue found, frame-exact times, the right text,
 italic, colour and top position. usage: python tests/selftest.py [--he]  (--he needs Surya installed)"""
 import json, os, subprocess, sys, tempfile
@@ -137,6 +138,19 @@ for _a, _b in (("You re late", "You're late"), ("I don t know", "I don't know"),
                ("-l heard.", "- I heard."), ("I feel ill", "I feel ill"), ("What s up?", "What's up?")):
     if _v.clean(_a) != _b:
         bad.append(f"english: {_a!r} -> {_v.clean(_a)!r}")
+# Claude over the whole film (ask mocked): fixes a cue the readings agreed on only when sure and close; else review
+import tempfile as _tf
+from rs import claude as _cl
+_dd = _tf.mkdtemp(); os.makedirs(os.path.join(_dd, "crops")); open(os.path.join(_dd, "crops", "x.jpg"), "wb").write(b"x")
+_cc = [{"id": 1, "text": "I lave you.", "conf": 1, "review": False, "img": "x.jpg", "cands": [{"engine": "paddle", "text": "I lave you."}]},
+       {"id": 2, "text": "Good night.", "conf": 1, "review": False, "img": "x.jpg", "cands": [{"engine": "paddle", "text": "Good night."}]},
+       {"id": 3, "text": "See you.", "conf": 1, "review": False, "img": "x.jpg", "cands": [{"engine": "paddle", "text": "See you."}]}]
+_ans = {1: {"text": "I love you.", "sure": True}, 2: {"text": "Good night.", "sure": True}, 3: {"text": "See you, Moti.", "sure": False}}
+_cl.ask = lambda key, img, c, b, a, lang, model=None: _ans[c["id"]]
+_cl.check(_dd, _cc, {"claude_key": "k"}, log=lambda *a: None, only=[1, 2, 3])
+if _cc[0]["text"] != "I love you." or not _cc[0].get("claude_fix") or _cc[1].get("review") or not _cc[2]["review"] \
+        or _cc[2]["text"] != "See you.":
+    bad.append(f"claude over all: {[(c['text'], c.get('review'), c.get('claude_fix')) for c in _cc]}")
 # lines in another script / gibberish next to real words are taken out; names stay
 _c = [{"id": i, "text": t, "conf": 1, "cands": []} for i, t in enumerate(
     ["What do you think? 12790n\n- Never seen anything like it.\n?9n nxsinmisn xinnn", "Yehoshua Eldad,\nnice to meet you.",
