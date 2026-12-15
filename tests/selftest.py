@@ -126,6 +126,12 @@ for _a, _b in (("\"I think, therefore I am'", "\"I think, therefore I am\""), ("
                ("\"And David sent Joab,", "\"And David sent Joab,"), ("«You pierce like", "\"You pierce like")):
     if _v.punct(_v.clean(_a), [], []) != _b:
         bad.append(f"quotes: {_a!r} -> {_v.punct(_v.clean(_a), [], [])!r}")
+# marks one after another: kept where right ("...?", ".\"", "?!", "I.D.?"), fixed where not
+for _a, _b in (("Are you...?", "Are you...?"), ("Wait,?", "Wait?"), ("Yes?.", "Yes?"), ("Note::", "Note:"),
+               ("Me?-More modest too.", "Me? -More modest too."), ("some I.D.?", "some I.D.?"), ("Why?!", "Why?!"),
+               ("\"Arrogance pays off.\"", "\"Arrogance pays off.\""), ("Wait. . . what?", "Wait... what?")):
+    if _v.punct(_v.clean(_a), [], []) != _b:
+        bad.append(f"marks in a row: {_a!r} -> {_v.punct(_v.clean(_a), [], [])!r}")
 # English as subtitles write it
 for _a, _b in (("You re late", "You're late"), ("I don t know", "I don't know"), ("Il ask you", "I'll ask you"),
                ("-l heard.", "- I heard."), ("I feel ill", "I feel ill"), ("What s up?", "What's up?")):

@@ -184,6 +184,9 @@ def punct(text, cands, weights):
     text = re.sub(r"\b([^\W\d_]{2,}),(?=[.?!]|$)", lambda m: m.group(1) + "é" if m.group(1).lower() not in ("i",)
                   and words.known(m.group(1) + "é") else m.group(0), text, flags=re.M)
     text = re.sub(r"(?<!\.)\.{4,}|(?<![.\w])\.\.(?!\.)|(?<=\w)\.\.(?!\.)", "...", text)   # ".." / "...." -> "..."
+    text = re.sub(r"\.\s\.\s\.", "...", text)                                   # ". . ." -> "..."
+    text = re.sub(r"([:;])[.,:;]+", r"\1", text)                                  # "::" ":." -> ":"
+    text = re.sub(r"(?<!\.)[.,]([:;])", r"\1", text)                              # ".:" ",;" -> ":" ";"
     return "\n".join(DOUBLE.sub("", ln) for ln in text.split("\n"))
 
 
