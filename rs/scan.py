@@ -218,7 +218,7 @@ class Track:
 
     def __init__(self, rid, ink, min_frames=6, sens=0.5):
         self.rid, self.ink, self.min_frames = rid, ink, min_frames
-        self.present = max(12, int(0.2 * ink.th * ink.th))       # about half a letter of ink
+        self.present = max(12, int(0.12 * ink.th * ink.th))      # about a third of a letter: a lone "Yeah." on a bright table had 0.17
         self.thr = 0.42 + 0.2 * (0.5 - sens)                      # how much change starts a new cue
         self.k3 = np.ones((3, 3), np.uint8)
         self.cur = None
