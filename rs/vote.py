@@ -208,12 +208,32 @@ def _bare(t):
     return re.sub(r" +", " ", re.sub(r"[^\w\s]", "", t)).strip()
 
 
+def _more_lines(cs):
+    """A line missed is the usual mistake, a line made up is not: when 2+ readings from the pictures as they are
+    (o/u, other frames or engines) have more lines, and those lines start like the others' text, the vote is
+    among the readings with that many lines ("Sorry for what?" vs "Sorry for what?\n- Saying \"shit\".")."""
+    n = lambda c: len([l for l in c["text"].split("\n") if key(l)])
+    most = max(n(c) for c in cs)
+    if most < 2:
+        return cs
+    full = [c for c in cs if n(c) == most]
+    sure = [c for c in full if c.get("variant", "o") != "c"]
+    short = [c for c in cs if n(c) < most]
+    if len(sure) < 2 or not short:
+        return cs
+    first = [key(l) for l in full[0]["text"].split("\n") if key(l)][0]
+    if not all(sim(key(c["text"].split("\n")[0]), first) >= 0.7 for c in short if key(c["text"].split("\n")[0])):
+        return cs                                            # the short ones are not the same first line
+    return full
+
+
 def decide(cands):
     """cands: [{engine, variant, k (frame), text, conf}] -> (text, conf 0..1, best cand, distinct readings).
     1. the reading closest to all the others (real words count extra), 2. letter by letter vote around it."""
     cs = [c for c in cands if key(c["text"])]
     if not cs:
         return "", 0.0, None, []
+    cs = _more_lines(cs)
     w = [_w(c) * _dict_factor(c["text"]) for c in cs]
     S = [[1.0 if i == j else sim(a["text"], b["text"]) for j, b in enumerate(cs)] for i, a in enumerate(cs)]
     score = [sum(S[i][j] * w[j] for j in range(len(cs))) for i in range(len(cs))]

@@ -133,6 +133,13 @@ for _a, _b in (("Are you...?", "Are you...?"), ("Wait,?", "Wait?"), ("Yes?.", "Y
                ("\"Arrogance pays off.\"", "\"Arrogance pays off.\""), ("Wait. . . what?", "Wait... what?")):
     if _v.punct(_v.clean(_a), [], []) != _b:
         bad.append(f"marks in a row: {_a!r} -> {_v.punct(_v.clean(_a), [], [])!r}")
+# a line missed in some frames: the readings with both lines win when 2+ pictures saw it
+_cs = [dict(engine="paddle", variant=_vv, k=_k, conf=1, text=_t) for _k, _vv, _t in
+       [(0, "o", "Sorry for what?"), (1, "o", "Sorry for what?"), (2, "o", "Sorry for what?"),
+        (3, "o", "Sorry for what?\n- Saying"), (0, "u", "Sorry for what?\n- Saying \"shit\"."),
+        (4, "o", "Sorry for what?\n- Saying \"shit\"."), (0, "c", "Sorry for what?\nSaying shit.")]]
+if _v.decide(_cs)[0] != "Sorry for what?\n- Saying \"shit\".":
+    bad.append(f"missed line: {_v.decide(_cs)[0]!r}")
 # English as subtitles write it
 for _a, _b in (("You re late", "You're late"), ("I don t know", "I don't know"), ("Il ask you", "I'll ask you"),
                ("-l heard.", "- I heard."), ("I feel ill", "I feel ill"), ("What s up?", "What's up?")):
