@@ -436,6 +436,16 @@ def run(d, s, log=print, prog=_noop, stage=_noop, live=None):
                 crop = np.ascontiguousarray(fr[Y0:Y1, X0:X1])
                 first_lines = eng[rd].read(crop) if rd else det.read(crop)
                 g["cands"] = []; g["svar"] = []; g["redo_pic"] = True
+            # the band was read whole (a line the scan missed still counts); the readers get the rows with text
+            # in them - a tall picture with the text small in it reads worse (Surya most of all)
+            if first_lines:
+                ty0 = int(max(0, min(ln["box"][1] for ln in first_lines) - 0.6 * th))
+                ty1 = int(min(crop.shape[0], max(ln["box"][3] for ln in first_lines) + 0.6 * th))
+                if ty1 - ty0 >= 8 and (ty0 > 0 or ty1 < crop.shape[0]):
+                    crop = np.ascontiguousarray(crop[ty0:ty1]); Y0 += ty0; Y1 = Y0 + crop.shape[0]
+                    sh = lambda q: dict(q, box=[q["box"][0], q["box"][1] - ty0, q["box"][2], q["box"][3] - ty0])
+                    first_lines = [dict(sh(ln), **({"parts": [sh(q) for q in ln["parts"]]} if "parts" in ln else {}))
+                                   for ln in first_lines]
             if rd:
                 first[rd] = first_lines
             if s.get("graphics", True):            # signs, screens and plates in the picture: painted over
