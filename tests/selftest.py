@@ -150,6 +150,15 @@ from rs import pipeline as _pp
 if _pp._part_of("On the Internet.", "He filmed us doing \"stuff\"\nand put it on the Internet.") or \
         not _pp._part_of("So what? -So watch out,", "So what? -So watch out,\nboth of you. Why?"):
     bad.append("merge of a cue inside another")
+# deep check keeps only subtitle-like text (signs, credits, Hebrew read as Latin go)
+from rs.missed import keep_text as _kt
+for _a in ("STIK", "rent", "PO JOT", "Ta87 ay 700", "old shirt...\ndifferent\nday", "The Fund For The Promotion Of Israeli Film",
+           "Nn INn", "Didshirt..."):
+    if _kt(_a):
+        bad.append(f"deep check kept junk: {_a!r}")
+for _a in ("Yeah.", "Ziva!", "What are you doing?\n- Nothing.", "OK."):
+    if _kt(_a) != _a:
+        bad.append(f"deep check dropped: {_a!r} -> {_kt(_a)!r}")
 # English as subtitles write it
 for _a, _b in (("You re late", "You're late"), ("I don t know", "I don't know"), ("Il ask you", "I'll ask you"),
                ("-l heard.", "- I heard."), ("I feel ill", "I feel ill"), ("What s up?", "What's up?")):

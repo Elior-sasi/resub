@@ -8,12 +8,59 @@
 The result goes to cues.json 'missed' for the report: [{a, b, text, why, img}]."""
 import os, re, subprocess
 import numpy as np, cv2
-from . import vio, vote
+from . import vio, vote, words
 
 
 def _read_ok(text):
     t = text.strip()
     return bool(re.search(r"[^\W\d_]{3,}", t) or re.search(r"[֐-׿؀-ۿ぀-鿿]{2,}", t))
+
+
+HEB = re.compile(r"[\u0590-\u05FF\u0600-\u06FF]")
+
+
+def keep_text(text):
+    """Only what reads like a subtitle: lines of real words (Hebrew read as Latin, shop signs "STIK", "DYON" and
+    credits in columns go); at most 2 lines (a shirt print "old shirt / different / day", credits); not a
+    Title Case Line Of Many Words (end credits); in Latin, starts like a sentence (capital, dash, quote, "...")
+    and a single word ends like one ("Yeah." "Ziva!" - not "rent", "Same"). Returns the lines kept or ""."""
+    raw = [l for l in text.split("\n") if vote.key(l)]
+    if len(raw) > 2:
+        return ""
+    out = []
+    for ln in raw:
+        s = ln.strip()
+        toks = re.findall(r"[\w']+", s)
+        if any(re.search(r"\d", t) and re.search(r"[^\W\d_]", t) for t in toks):
+            continue                                        # "Ta87", "J7": a sign or Hebrew read as Latin
+        if any(t.count("'") >= 2 or t.startswith("'") and len(t) > 2 for t in toks):
+            continue                                        # "'piv", "nJORg'on'"
+        if any(re.search(r"[a-z][A-Z]|^[A-Z]{2,}[a-z]", t) for t in toks):
+            continue                                        # "INn", "AnN": odd case - not print
+        if re.search(r"[A-Z]{2}", s) and s.upper() == s and not re.search(r"[.?!]\W*$", s):
+            continue                                        # "PO JOT", "MUSTIK": a sign in capitals
+        long_ = [t for t in re.findall(r"[^\W\d_]+", s) if len(t) >= 3]
+        if long_:
+            r = sum(bool(words.known(t)) for t in long_) / len(long_)
+            ok = r >= 0.6 or re.fullmatch(r"[-\s\"']*[A-Z][a-z]{2,}[!?,.]?[!?]?[\"']?", s)    # a name: "Ziva!"
+        else:                                               # short words only: "Hi.", "- No!" - known and a sentence
+            sh = re.findall(r"[^\W\d_]+", s)
+            ok = bool(sh) and all(words.known(t) for t in sh) and bool(re.search(r"[.?!]\W*$", s))
+        if not ok:
+            continue
+        ws = re.findall(r"[^\W\d_]+", s)
+        if len(ws) >= 4 and not HEB.search(s) and sum(w[0].isupper() for w in ws) >= 0.8 * len(ws):
+            continue
+        out.append(s)
+    if not out or len(out) > 2:
+        return ""
+    t = "\n".join(out)
+    if not HEB.search(t):
+        if not re.match(r"[-\s\"'¿¡]*(?:\.\.\.|…)?\s*[A-Z0-9]", t):
+            return ""
+        if len(re.findall(r"[^\W\d_]+", t)) == 1 and not re.search(r"[.?!…]\W*$", t):
+            return ""
+    return t
 
 
 def samples(n, cues, fps, lo=0, hi=None):
@@ -92,8 +139,8 @@ def check(video, info, regs, cues, d, eng, strip=None, inks=None, lang="auto", l
             # subtitle-like lines only: letter height near the subtitles', across the middle of the picture
             lines = [ln for ln in lines if 0.45 * th <= ln["box"][3] - ln["box"][1] <= 1.8 * th
                      and ln["box"][0] <= W * 0.62 and ln["box"][2] >= W * 0.38]
-            text = vote.clean("\n".join(ln["text"] for ln in lines))
-            if not _read_ok(text):
+            text = keep_text(vote.clean("\n".join(ln["text"] for ln in lines)))
+            if not text or not _read_ok(text):
                 continue
             c = by_frame.get(f)
             if c is None:
