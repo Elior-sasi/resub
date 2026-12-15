@@ -324,6 +324,9 @@ textarea.cue{width:calc(100% - 20px);margin:4px 10px 6px;min-height:84px;backgro
 textarea.cue:focus{border-color:var(--blue);outline:none}
 textarea.lie{display:block;width:100%;min-height:56px;background:#141414;border:2px solid var(--blue);border-radius:3px;padding:6px 8px;resize:vertical;font-size:1.15em;line-height:1.35;color:#fff;unicode-bidi:plaintext;text-align:start}
 .unk{text-decoration:underline wavy #ff8a65;text-underline-offset:3px}.unkrow{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.wpick{display:flex;flex-wrap:wrap;gap:6px;margin:0 10px 8px}.wtok .was{text-decoration:line-through;color:var(--dim)}.rpl{list-style:none;padding:0;margin:0;font-size:1.15em;line-height:2.2}.rpl{min-width:min(560px,80vw)}.rpl li{display:flex;gap:8px;align-items:center;min-height:44px}.rpl li b{min-width:3.5em;text-align:end}.rpl li.warn{color:#ffb4a8;line-height:1.5}.rpl li button{margin-inline-start:auto}.rmt{flex:1}
+.gapblk{position:absolute;height:40px;background:repeating-linear-gradient(135deg,rgba(255,255,255,.05) 0 6px,transparent 6px 12px);border-top:1px dashed #555;pointer-events:none}
+.missblk{position:absolute;height:6px;background:#ff9e3d;border-radius:2px;cursor:pointer}.missblk.sp{background:#c58bff}
+.msl li{align-items:center}.msl img{height:44px;max-width:280px;object-fit:contain;background:#000;border-radius:3px}
 .nsl li{display:flex;gap:14px;justify-content:space-between}.nsl{margin:8px 0 0;padding:0 18px;max-height:40vh;overflow:auto;line-height:1.6}.nsl li span[dir=auto]{unicode-bidi:plaintext}
 .cands{list-style:none;margin:0 10px 8px;padding:0;display:flex;flex-direction:column;gap:4px}
 .cand{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;width:100%;background:#1b1b1b;border:1px solid #3a3a3a;border-radius:4px;padding:6px 10px;color:#fff;cursor:pointer;text-align:start;font:inherit;min-height:40px}
@@ -487,7 +490,7 @@ textarea.lie{display:block;width:100%;min-height:56px;background:#141414;border:
       <label class="chk"><input type="checkbox" id="s-tess" aria-describedby="tess-d"> Tesseract - קול שלישי בעברית</label>
       <div id="tess-d" class="unit">מגיע עם התוכנה, כבוי כברירת מחדל. אפשר להדליק לפרק קשה - הוא מוסיף קול בהצבעה, אבל גם מסמן יותר כתוביות לבדיקה.</div>
       <label class="chk"><input type="checkbox" id="s-claude" aria-describedby="cl-d"> Claude בודק את הכתוביות שסומנו לבדיקה</label>
-      <div id="cl-d" class="unit">רק הכתוביות שהמנועים לא הסכימו עליהן נשלחות, עם התמונה, מה שכל מנוע קרא והכתוביות שלפני ואחרי. סרט שלם עולה בדרך כלל כמה סנטים. צריך מפתח API מ-console.anthropic.com.</div>
+      <div id="cl-d" class="unit">רק הכתוביות שהקריאות לא הסכימו עליהן נשלחות, עם התמונה, מה שכל מנוע קרא והכתוביות שלפני ואחרי. סרט שלם עולה בדרך כלל כמה סנטים. צריך מפתח API מ-console.anthropic.com.</div>
       <label class="chk"><input type="checkbox" id="s-call" aria-describedby="call-d"> גם כל שאר הכתוביות - כל הסרט</label>
       <div id="call-d" class="unit">Claude עובר על כל כתובית. כשהוא בטוח וקרוב למה שנקרא - מתקן (מסומן "Claude תיקן"); כשהוא קורא אחרת - הכתובית מסומנת לבדיקה. סרט באורך מלא: כ-2$ עם Sonnet 5.5, כ-10 סנט עם Haiku, כ-4$ עם Opus.</div>
       <label for="s-ckey" class="unit">מפתח API של Claude</label><input type="password" id="s-ckey" dir="ltr" autocomplete="off" spellcheck="false" placeholder="sk-ant-...">
@@ -502,6 +505,8 @@ textarea.lie{display:block;width:100%;min-height:56px;background:#141414;border:
     <div></div><div id="colf-d" class="unit">הצבעים נלמדים מהפריימים לדוגמה. לבן, אפור וצהוב תמיד נספרים. לכבות אם כתוביות בצבע נדיר נעלמות.</div>
     <label for="s-subkit">SubKit</label><span style="display:flex;gap:6px"><input type="text" id="s-subkit" dir="ltr" placeholder="נמצא לבד - או בחר את SubtitleEdit.exe" style="flex:1" aria-describedby="subkit-d"><button type="button" class="qbtn" id="s-subkit-pick">בחר...</button></span>
     <div></div><div id="subkit-d" class="unit">הקובץ שנפתח ב"פתח ב-SubKit". ריק = התקנה רגילה.</div>
+    <label for="s-deep">בדיקה עמוקה</label><label class="chk"><input type="checkbox" id="s-deep" aria-describedby="deep-d"> לחפש כתוביות שפוספסו בסוף כל ריצה</label>
+    <div></div><div id="deep-d" class="unit">קורא פריים בכל שנייה בכתוביות ו-4 בשנייה ברווחים, ומקשיב לדיבור בלי כתובית. מוסיף כ-30-60 דקות לסרט.</div>
     <label for="s-graph">טקסט בתמונה</label><label class="chk"><input type="checkbox" id="s-graph" aria-describedby="graph-d"> לדלג על שלטים, מסכים, לוחיות וקרדיטים</label>
     <div></div><div id="graph-d" class="unit">אותיות כהות על רקע בהיר (מסך, שלט), מספרים בלבד שאינם בצבע הכתוביות (לוחית), וטקסט בצד התמונה או בטורים (קרדיטים) - אינם כתוביות.</div>
     <label for="s-langf">שפה</label><label class="chk"><input type="checkbox" id="s-langf" aria-describedby="langf-d"> להוציא שורות בשפה אחרת ושורות בלי מילים</label>
@@ -549,7 +554,9 @@ textarea.lie{display:block;width:100%;min-height:56px;background:#141414;border:
   <div class="df"><button class="qbtn" data-close>סגור</button><button class="qbtn" id="rp-subkit">פתח ב-SubKit</button><button class="cta" id="rp-export">ייצוא SRT</button></div></dialog>
 <dialog id="d-removed" aria-labelledby="dm-h"><h2 class="dh" id="dm-h">הוסרו - לא כתוביות</h2><div class="db"><p class="note" style="padding:0">אלה זוהו כשלט, מסך, קרדיט, לוחית או שפה אחרת. "החזר" מכניס כתובית למקומה, מסומנת לבדיקה.</p><ul id="rm-items" class="nsl"></ul></div>
   <div class="df"><button class="qbtn" data-close>סגור</button></div></dialog>
-<dialog id="d-done" aria-labelledby="dd-h"><h2 class="dh" id="dd-h">הזיהוי הסתיים</h2><div class="db"><p id="dd-sum" class="big" role="status"></p><p class="note" style="padding:0">כתוביות שהמנועים לא הסכימו עליהן מסומנות "לבדיקה". Enter עובר לבאה, ואחרי התיקון Enter שוב מסמן אותה כנבדקה.</p></div>
+<dialog id="d-missed" aria-labelledby="dms-h"><h2 class="dh" id="dms-h">אולי פוספס טקסט</h2><div class="db"><p class="note" style="padding:0">הבדיקה העמוקה קראה פריים בכל שנייה בכתוביות ו-4 בשנייה ברווחים. כאן מה שנמצא ואין לו כתובית, ומקומות שמדברים בהם ואין כתובית.</p><ul id="ms-items" class="nsl msl"></ul></div>
+  <div class="df"><button class="qbtn" data-close>סגור</button></div></dialog>
+<dialog id="d-done" aria-labelledby="dd-h"><h2 class="dh" id="dd-h">הזיהוי הסתיים</h2><div class="db"><p id="dd-sum" class="big" role="status"></p><p class="note" style="padding:0">כתוביות שהקריאות לא הסכימו עליהן מסומנות "לבדיקה". Enter עובר לבאה, ואחרי התיקון Enter שוב מסמן אותה כנבדקה.</p></div>
 <div class="df"><button class="qbtn" data-close>סגור</button><button class="qbtn" id="dd-export">ייצוא SRT עכשיו</button><button class="cta" id="dd-review">התחל לבדוק</button></div></dialog>
 
 <script>
@@ -578,8 +585,8 @@ function beginEdit(){if(S.editBase===null)S.editBase=snap()}
 function endEdit(){if(S.editBase!==null&&S.editBase!==snap()){S.undo.push(S.editBase);if(S.undo.length>200)S.undo.shift();S.redo=[]}S.editBase=null;save()}
 function oneShot(fn){beginEdit();fn();endEdit()}
 function save(delay=400){clearTimeout(S.wT);S.wT=setTimeout(checkWords,1200);if(S.running&&S.job==='run'){$('#savestate').textContent='התיקונים יישמרו בסוף הזיהוי';return}clearTimeout(saveT);$('#savestate').textContent='שומר...';$('#savestate').classList.add('busy');
-  saveT=setTimeout(async()=>{saveT=null;await api('/api/cues',{cues:S.cues,removed:S.removed});$('#savestate').textContent='נשמר';$('#savestate').classList.remove('busy')},delay)}
-async function flush(){if(saveT){clearTimeout(saveT);saveT=null;await api('/api/cues',{cues:S.cues,removed:S.removed});$('#savestate').textContent='נשמר';$('#savestate').classList.remove('busy')}}
+  saveT=setTimeout(async()=>{saveT=null;await api('/api/cues',{cues:S.cues,removed:S.removed,missed:S.missed});$('#savestate').textContent='נשמר';$('#savestate').classList.remove('busy')},delay)}
+async function flush(){if(saveT){clearTimeout(saveT);saveT=null;await api('/api/cues',{cues:S.cues,removed:S.removed,missed:S.missed});$('#savestate').textContent='נשמר';$('#savestate').classList.remove('busy')}}
 function undo(){if(!S.undo.length)return say('אין מה לבטל');S.redo.push(snap());S.cues=JSON.parse(S.undo.pop());save(0);renderAll();say('בוטל')}
 function redo(){if(!S.redo.length)return say('אין מה לבצע שוב');S.undo.push(snap());S.cues=JSON.parse(S.redo.pop());save(0);renderAll();say('בוצע שוב')}
 
@@ -587,7 +594,7 @@ function redo(){if(!S.redo.length)return say('אין מה לבצע שוב');S.un
 async function reload(){const d=await api('/api/project');
   if(d.error){S.proj=null;S.data=null;S.cues=[];showWelcome(true);renderAll();return}
   const first=S.proj!==d.dir;S.proj=d.dir;S.data=d;S.info=d.project.info;S.fps=S.info.fps_num/S.info.fps_den;S.n=d.n_frames||1;
-  S.cues=(d.cues.cues||[]).map(c=>Object.assign({},c));S.made=d.cues.made||0;S.removed=(d.cues.removed||[]).slice();S.claudeErr=d.cues.claude_error||null;S.unk={};checkWords();sortCues();S.regs=JSON.parse(JSON.stringify(d.project.regions||[]));S.range=d.project.range||null;showRange();
+  S.cues=(d.cues.cues||[]).map(c=>Object.assign({},c));S.made=d.cues.made||0;S.removed=(d.cues.removed||[]).slice();S.missed=(d.cues.missed||[]).slice();S.claudeErr=d.cues.claude_error||null;S.unk={};checkWords();sortCues();S.regs=JSON.parse(JSON.stringify(d.project.regions||[]));S.range=d.project.range||null;showRange();
   document.documentElement.style.setProperty('--ar',`${S.info.width}/${S.info.height}`);
   const name=d.project.video.split(/[\\/]/).pop();$('#prog-name').textContent=name;$('#tl-name').textContent=name;$('#workspace').textContent=name;
   $('#dur').textContent=tc(S.n-1);showWelcome(false);
@@ -706,10 +713,12 @@ function openReport(){if(!S.proj)return;const L=live();const rv=L.filter(c=>c.re
   const ul=$('#rp-rows');ul.replaceChildren();
   const row=(n,label,btn,fn)=>ul.append(el('li',{},el('b',{text:fmt(n)}),el('span',{text:' '+label}),n&&btn?el('button',{class:'qbtn',text:btn,onclick:()=>{$('#d-report').close();fn()}}):el('span')));
   if(S.claudeErr)ul.append(el('li',{class:'warn',role:'alert'},el('b',{text:'!'}),el('span',{text:' Claude לא בדק: '+S.claudeErr})));
-  row(L.length,'כתוביות',null);row(rv,'לבדיקה (המנועים לא הסכימו)','הצג',()=>{setFilter('rv');S.sel=null;markNext()});
+  row(L.length,'כתוביות',null);row(rv,'לבדיקה (הקריאות לא הסכימו)','הצג',()=>{setFilter('rv');S.sel=null;markNext()});
   row(unk,'עם מילה שלא במילון','הצג',()=>setFilter('unk'));row(filt,'שהוצאה מהן שורה (שפה אחרת / בלי מילים)','הצג',()=>setFilter('filt'));
   row(L.filter(c=>c.claude_fix).length,'ש-Claude תיקן','הצג',()=>setFilter('cfix'));row(L.filter(c=>c.claude_diff&&c.review&&!c.checked).length,'ש-Claude קרא אחרת - לבדיקה','הצג',()=>{setFilter('rv');S.sel=null;markNext()});
   row(tm.short.length+tm.touch.length,'עם תזמון לבדיקה','בדיקת תזמון',openTiming);row(rm,'שהוסרו - לא כתוביות','הצג',openRemoved);
+  {const mt=(S.missed||[]).filter(m=>m.why!=='speech').length,ms=(S.missed||[]).filter(m=>m.why==='speech').length;
+   row(mt,'מקומות שאולי פוספס בהם טקסט (בדיקה עמוקה)','הצג',()=>openMissed('text'));row(ms,'מקומות עם דיבור בלי כתובית','הצג',()=>openMissed('speech'))}
   openDlg('#d-report')}
 function openRemoved(){const ul=$('#rm-items');ul.replaceChildren();
   S.removed.forEach((r,i)=>ul.append(el('li',{},el('button',{class:'mini',dir:'ltr',text:tc(r.a),onclick:()=>{seek(r.a)}}),el('span',{class:'unit',text:WHY[r.why]||r.why}),
@@ -721,6 +730,30 @@ function restoreRemoved(i){const r=S.removed[i];if(!r)return;const id=Math.max(0
 async function openSubKit(){if(!S.proj)return;await flush();const r=await api('/api/subkit',{});if(r.ok)say('נפתח ב-SubKit: '+r.path);else say(r.error||'לא נפתח',true)}
 window.addEventListener('error',e=>{try{fetch('/api/log',{method:'POST',body:JSON.stringify({msg:`${e.message} @${e.filename}:${e.lineno}`})})}catch(_){}});
 window.addEventListener('unhandledrejection',e=>{try{fetch('/api/log',{method:'POST',body:JSON.stringify({msg:'promise: '+(e.reason&&(e.reason.stack||e.reason.message)||e.reason)})})}catch(_){}});
+// ---- places where a subtitle may have been missed (deep check + speech with no cue)
+const MWHY={gap:'טקסט בלי כתובית',diff:'שורה שחסרה בכתובית',speech:'דיבור בלי כתובית'};
+function openMissed(kind){S.mKind=kind;const ul=$('#ms-items');ul.replaceChildren();
+  const L=(S.missed||[]).filter(m=>kind==='speech'?m.why==='speech':m.why!=='speech');
+  $('#dms-h').textContent=kind==='speech'?'דיבור בלי כתובית':'אולי פוספס טקסט';
+  for(const m of L){const li=el('li',{class:'msi'});
+    li.append(el('button',{class:'mini',dir:'ltr',text:tc(m.a),'aria-label':`קפוץ ל-${tc(m.a)}`,onclick:()=>{$('#d-missed').close();seek(m.a);if(m.cue!=null&&cue(m.cue))select(m.cue,false)}}));
+    li.append(el('span',{class:'unit',text:MWHY[m.why]||m.why}));
+    if(m.img)li.append(el('img',{src:`/api/crop?img=${encodeURIComponent(m.img)}&d=${encodeURIComponent(S.proj)}&v=${S.made||0}`,alt:m.text?'התמונה: '+m.text:'התמונה מהמקום',loading:'lazy'}));
+    li.append(el('span',{dir:'auto',class:'rmt',text:(m.text||'').replace(/\n/g,' / ')}));
+    if(m.why==='diff')li.append(el('button',{class:'qbtn',text:'לכתובית',onclick:()=>{$('#d-missed').close();if(cue(m.cue))select(m.cue,true)}}));
+    else li.append(el('button',{class:'qbtn',text:'הוסף ככתובית',onclick:()=>addMissed(m)}));
+    li.append(el('button',{class:'qbtn',text:'התעלם',onclick:()=>{S.missed=S.missed.filter(x=>x!==m);save(0);openMissed(kind)}}));
+    ul.append(li)}
+  if(!L.length)ul.append(el('li',{text:'לא נמצא כלום.'}));if(!$('#d-missed').open)openDlg('#d-missed');renderTimeline()}
+function addMissed(m){const id=Math.max(0,...S.cues.map(c=>c.id))+1;
+  oneShot(()=>{S.cues.push({id,a:m.a,b:Math.max(m.b,m.a+Math.round(S.fps*0.8)),text:m.text||'',pos:m.pos||'bottom',r:m.r||m.pos||'bottom',conf:0.5,review:true,checked:false,cands:m.text?[{engine:'deep',variant:'',text:m.text,conf:0.5,votes:0}]:[],italic:false,color:'#ffffff',img:m.img,segs:[]});
+    S.missed=S.missed.filter(x=>x!==m);sortCues()});$('#d-missed').close();renderAll();select(id,true);save(0);
+  say(m.text?'נוספה כתובית - מסומנת לבדיקה':'נוספה כתובית ריקה - כתוב את הטקסט (F2)');if(!m.text)setTimeout(()=>editInList(id),50)}
+function gaps(){const L=live().filter(c=>c.pos!=='top').sort((a,b)=>a.a-b.a);const out=[];let t=0;
+  for(const c of L){if(c.a-t>=3*S.fps)out.push([t,c.a-1]);t=Math.max(t,c.b+1)}if(S.n-t>=3*S.fps)out.push([t,S.n-1]);return out}
+function jumpGap(dir){if(!S.proj)return;const pts=[...gaps().map(g=>({f:g[0],w:'רווח בלי כתוביות'})),...(S.missed||[]).map(m=>({f:m.a,w:MWHY[m.why]}))].sort((a,b)=>a.f-b.f);
+  const p=dir>0?pts.find(x=>x.f>S.frame+1):[...pts].reverse().find(x=>x.f<S.frame-1);if(!p){say(dir>0?'אין עוד רווחים או חשודים קדימה':'אין עוד רווחים או חשודים אחורה');return}
+  seek(p.f);say(`${tc(p.f)} - ${p.w}`)}
 function isWhite(h){if(!h)return true;const r=parseInt(h.slice(1,3),16),g=parseInt(h.slice(3,5),16),b=parseInt(h.slice(5,7),16);return Math.min(r,g,b)>=190&&Math.max(r,g,b)-Math.min(r,g,b)<=40}
 function setFilter(f){S.filter=f;for(const[id,v]of[['#tab-all','all'],['#tab-rv','rv'],['#tab-unk','unk'],['#tab-top','top']])$(id).setAttribute('aria-selected',v===f);renderList()}
 
@@ -785,6 +818,9 @@ function renderTimeline(){const inner=$('#tlinner');inner.replaceChildren();if(!
     b.addEventListener('mousedown',e=>dragBlock(e,c,b));inner.append(b)}
   if(S.range){const[a,b]=S.range;if(a>0)inner.append(el('div',{class:'rngout',style:`left:0;width:${a*pxf()}px`}),el('div',{class:'rngmk',style:`left:${a*pxf()}px`},el('span',{text:'התחלה'})));
     if(b<S.n-1)inner.append(el('div',{class:'rngout',style:`left:${(b+1)*pxf()}px;width:${(S.n-b-1)*pxf()+40}px`}),el('div',{class:'rngmk',style:`left:${(b+1)*pxf()}px`},el('span',{text:'סוף',style:'right:2px'})))}
+  for(const[g0,g1]of gaps()){const l=g0*pxf(),w=(g1-g0+1)*pxf();if(l+w<x0||l>x1)continue;inner.append(el('div',{class:'gapblk',style:`left:${l}px;width:${w}px;top:78px`,title:'רווח בלי כתוביות'}))}
+  for(const m of S.missed||[]){const l=m.a*pxf(),w=Math.max(6,(m.b-m.a+1)*pxf());if(l+w<x0||l>x1)continue;
+    const b=el('div',{class:'missblk'+(m.why==='speech'?' sp':''),style:`left:${l}px;width:${w}px;top:120px`,title:(MWHY[m.why]||'')+(m.text?': '+m.text:'')});b.addEventListener('mousedown',e=>{e.stopPropagation();seek(m.a)});inner.append(b)}
   inner.append(el('div',{id:'playhead',style:`left:${S.frame*pxf()}px`}))}
 function tickStep(){const want=110/pxf();const opts=[1,2,5,10,S.fps,2*S.fps,5*S.fps,10*S.fps,30*S.fps,60*S.fps,120*S.fps,300*S.fps,600*S.fps,1800*S.fps];return Math.round(opts.find(o=>o>=want)||opts[opts.length-1])}
 function dragBlock(e,c,b){e.preventDefault();e.stopPropagation();select(c.id,false);const mode=e.target.classList.contains('l')?'l':e.target.classList.contains('r')?'r':'m';
@@ -898,6 +934,7 @@ function showLive(s){const L=s.live||{},fig=$('#busy-live');const on=s.running&&
     sub.textContent='התיבות הלבנות הן טקסט שנמצא בפריים'}
   else if(L.phase==='scan'){cnt.innerHTML=`סורק כל פריים: <bdi dir="ltr">${fmt(L.done)}</bdi> מתוך <bdi dir="ltr">${fmt(L.total)}</bdi>`;
     sub.textContent=`נמצאו עד עכשיו ${fmt(L.found)} כתוביות`+(L.fps?` · ${fmt(Math.round(L.fps))} פריימים בשנייה`:'')}
+  else if(L.phase==='deep'){cnt.textContent=L.n?`בדיקה עמוקה: ${fmt(L.done||0)} מתוך ${fmt(L.n)} פריימים - מחפש כתוביות שפוספסו`:'בדיקה עמוקה: מתחיל'}
   else if(L.phase==='claude'){cnt.textContent=L.all?`Claude עובר על כל ${fmt(L.n)} הכתוביות`:`Claude בודק ${fmt(L.n)} כתוביות שסומנו לבדיקה`}
   else if(L.phase==='read'){cnt.innerHTML=`קורא את הטקסט: כתובית <bdi dir="ltr">${fmt(L.done)}</bdi> מתוך <bdi dir="ltr">${fmt(L.n)}</bdi>`;
     sub.textContent=`${fmt(L.ncues)} כתוביות מוכנות - אפשר כבר לבדוק אותן`}
@@ -935,7 +972,7 @@ $('#qu-go').onclick=async()=>{const r=await api('/api/queue',{act:'start'});if(!
 let SET=null;
 async function openSettings(){const r=await api('/api/settings');SET=r;const s=r.settings;const L=$('#s-lang');L.replaceChildren();
   for(const[k,v]of Object.entries(r.langs))L.append(el('option',{value:k,text:v}));L.value=s.lang;
-  $('#s-paddle').checked=s.paddle;$('#s-colf').checked=s.colour_filter!==false;$('#s-graph').checked=s.graphics!==false;$('#s-langf').checked=s.lang_filter!==false;$('#s-subkit').value=s.subkit_path||'';$('#s-claude').checked=!!s.claude;$('#s-call').checked=!!s.claude_all;$('#s-ckey').value=s.claude_key||'';$('#s-cmodel').value=s.claude_model||'claude-sonnet-5-5';$('#s-tess').checked=!!s.tesseract;$('#s-surya').checked=s.surya;$('#s-vote').checked=s.vote;$('#s-quality').value=s.quality;$('#s-sens').value=s.sens;$('#s-minf').value=s.min_frames;
+  $('#s-paddle').checked=s.paddle;$('#s-colf').checked=s.colour_filter!==false;$('#s-graph').checked=s.graphics!==false;$('#s-langf').checked=s.lang_filter!==false;$('#s-deep').checked=s.deep_check!==false;$('#s-subkit').value=s.subkit_path||'';$('#s-claude').checked=!!s.claude;$('#s-call').checked=!!s.claude_all;$('#s-ckey').value=s.claude_key||'';$('#s-cmodel').value=s.claude_model||'claude-sonnet-5-5';$('#s-tess').checked=!!s.tesseract;$('#s-surya').checked=s.surya;$('#s-vote').checked=s.vote;$('#s-quality').value=s.quality;$('#s-sens').value=s.sens;$('#s-minf').value=s.min_frames;
   $('#s-gpu').checked=s.gpu;$('#gpu-st').textContent=r.gpu?'(נמצא כרטיס מסך)':'(לא נמצא - רץ על המעבד)';$('#s-tags').checked=s.tags;$('#s-colour').value=s.colour;$('#s-rtl').checked=s.rtl_marks;$('#s-over').checked=s.overwrite;
   $('#s-notify').checked=s.notify;$('#s-max').value=s.open_maximized?'1':'0';$('#s-fs').value=String(s.ui_fs);suryaShow(r.surya);openDlg('#d-settings')}
 function suryaShow(sy){const st=$('#sy-st');$('#sy-i').hidden=sy.ready||sy.state==='installing';$('#sy-r').hidden=!sy.ready;
@@ -945,7 +982,7 @@ function suryaShow(sy){const st=$('#sy-st');$('#sy-i').hidden=sy.ready||sy.state
 $('#sy-i').onclick=async()=>{const r=await api('/api/surya',{act:'install'});suryaShow(r.surya)};
 $('#sy-r').onclick=async()=>{if(!confirm('להסיר את Surya מהמחשב?'))return;const r=await api('/api/surya',{act:'remove'});suryaShow(r.surya)};
 $('#nt-test').onclick=()=>api('/api/notify_test',{});
-$('#s-save').onclick=async()=>{const s={lang:$('#s-lang').value,paddle:$('#s-paddle').checked,colour_filter:$('#s-colf').checked,graphics:$('#s-graph').checked,lang_filter:$('#s-langf').checked,subkit_path:$('#s-subkit').value.trim(),claude:$('#s-claude').checked,claude_all:$('#s-call').checked,claude_key:$('#s-ckey').value.trim(),claude_model:$('#s-cmodel').value,tesseract:$('#s-tess').checked,surya:$('#s-surya').checked,vote:$('#s-vote').checked,quality:$('#s-quality').value,
+$('#s-save').onclick=async()=>{const s={lang:$('#s-lang').value,paddle:$('#s-paddle').checked,colour_filter:$('#s-colf').checked,graphics:$('#s-graph').checked,lang_filter:$('#s-langf').checked,deep_check:$('#s-deep').checked,subkit_path:$('#s-subkit').value.trim(),claude:$('#s-claude').checked,claude_all:$('#s-call').checked,claude_key:$('#s-ckey').value.trim(),claude_model:$('#s-cmodel').value,tesseract:$('#s-tess').checked,surya:$('#s-surya').checked,vote:$('#s-vote').checked,quality:$('#s-quality').value,
   sens:+$('#s-sens').value,min_frames:+$('#s-minf').value||6,gpu:$('#s-gpu').checked,tags:$('#s-tags').checked,colour:$('#s-colour').value,rtl_marks:$('#s-rtl').checked,
   overwrite:$('#s-over').checked,notify:$('#s-notify').checked,open_maximized:$('#s-max').value==='1',ui_fs:+$('#s-fs').value};
   if(s.lang==='he'&&!(SET.surya.ready&&s.surya))say('עברית נקראת רק ב-Surya - התקן והפעל אותו',true);
@@ -964,7 +1001,7 @@ const MENUS=[
  ['קובץ',[['פתח וידאו...','Ctrl+O',openPick],['תור לתיקייה...','Ctrl+Shift+Q',openQueue],['-'],['ייצוא SRT ליד הווידאו','Ctrl+M',()=>exportSrt(false),'p'],['ייצוא SRT בשם...','Ctrl+Shift+M',()=>exportSrt(true),'p'],['ייצוא ASS - נראה כמו המקור','Ctrl+Alt+M',()=>exportSrt(false,'ass'),'p'],['פתח ב-SubKit','Ctrl+Shift+E',openSubKit,'p'],
    ['הצג את הווידאו בתיקייה','',()=>api('/api/reveal',{}),'p'],['-'],['סגור וידאו','Ctrl+W',async()=>{await flush();await api('/api/close',{});await reload()},'p']]],
  ['עריכה',[['בטל','Ctrl+Z',undo],['בצע שוב','Ctrl+Shift+Z',redo],['-'],['כתובית חדשה בסמן','Ctrl+Shift+N',newCue,'p'],['פצל בסמן','Ctrl+K',split,'s'],['מזג עם הבאה','Shift+M',mergeNext,'s'],['מחק כתובית','Delete',delSel,'s'],['נטוי','Ctrl+I',toggleItalic,'s'],
-   ['-'],['בדיקת תזמון...','Ctrl+Shift+T',openTiming,'p'],['סמן כנבדקה ועבור לבאה','Enter',markNext,'p'],['-'],['העדפות...','Ctrl+,',openSettings]]],
+   ['-'],['בדיקת תזמון...','Ctrl+Shift+T',openTiming,'p'],['הרווח / החשוד הבא','G',()=>jumpGap(1),'p'],['הרווח / החשוד הקודם','Shift+G',()=>jumpGap(-1),'p'],['אולי פוספס טקסט...','',()=>openMissed('text'),'p'],['סמן כנבדקה ועבור לבאה','Enter',markNext,'p'],['-'],['העדפות...','Ctrl+,',openSettings]]],
  ['זיהוי',[['זהה כתוביות','Ctrl+Enter',run,'p'],['קרא שוב את הכתובית','Ctrl+R',()=>S.sel!=null&&reocr([S.sel]),'s'],['קרא שוב את כל מה שלבדיקה','',()=>reocr(live().filter(c=>c.review&&!c.checked).map(c=>c.id)),'p'],['Claude: בדוק את כל מה שלבדיקה','',()=>askClaude(live().filter(c=>c.review&&!c.checked).map(c=>c.id)),'p'],['Claude: עבור על כל הסרט','',()=>askClaude(live().map(c=>c.id)),'p'],
    ['-'],['סמן התחלה לחיתוך','I',()=>setRange('in'),'p'],['סמן סוף לחיתוך','O',()=>setRange('out'),'p'],['נקה את החיתוך','Ctrl+Shift+X',()=>setRange('clear'),'p'],['-'],['אזורי הכתוביות','R',()=>regEdit(!S.regEdit),'p'],['-'],['דוח זיהוי','Ctrl+Shift+R',openReport,'p'],['מה הוסר - לא כתוביות','',openRemoved,'p']]],
  ['עזרה',[['קיצורי מקלדת','F1',()=>openDlg('#d-help')],['יומן פעולות','',()=>{renderLog();openDlg('#d-log')}],['בדוק עדכונים','',()=>checkUpdate(true)]]]];
@@ -985,7 +1022,7 @@ document.addEventListener('click',()=>closeMenu(true));
 
 // ================================================================ keys (Premiere-style, by physical key so a Hebrew layout works)
 const KEYS=[['רווח','נגן / עצור'],['J / K / L','אחורה / עצור / קדימה (לחיצה חוזרת מאיצה)'],['← / →','פריים אחורה / קדימה'],['Shift+← / →','5 פריימים'],['↑ / ↓','כתובית קודמת / הבאה'],
- ['I / O','סמן התחלה / סוף לחיתוך - הזיהוי ירוץ רק ביניהם'],['Ctrl+Shift+X','נקה את החיתוך'],['Q / W','תחילת / סוף הכתובית הנבחרת בסמן'],['Enter','סמן כנבדקה ועבור לבאה שלבדיקה'],['F2 או לחיצה כפולה ברשימה','עריכת הטקסט ישירות ברשימה (Enter שומר, Esc מבטל)'],['Tab','עריכה בחלונית המאפיינים'],['Shift+Delete','לא כתובית - להסיר אותה ואת הדומות לה'],['Ctrl+Shift+E','פתח ב-SubKit'],['Ctrl+Shift+T','בדיקת תזמון'],['Ctrl+Shift+R','דוח זיהוי'],['Ctrl+Enter בתוך הטקסט','סיום עריכה ומעבר לבאה'],['Esc','יציאה מהטקסט'],
+ ['I / O','סמן התחלה / סוף לחיתוך - הזיהוי ירוץ רק ביניהם'],['Ctrl+Shift+X','נקה את החיתוך'],['Q / W','תחילת / סוף הכתובית הנבחרת בסמן'],['Enter','סמן כנבדקה ועבור לבאה שלבדיקה'],['F2 או לחיצה כפולה ברשימה','עריכת הטקסט ישירות ברשימה (Enter שומר, Esc מבטל)'],['Tab','עריכה בחלונית המאפיינים'],['Shift+Delete','לא כתובית - להסיר אותה ואת הדומות לה'],['Ctrl+Shift+E','פתח ב-SubKit'],['Ctrl+Shift+T','בדיקת תזמון'],['G / Shift+G','הרווח או החשוד הבא / הקודם'],['Ctrl+Shift+R','דוח זיהוי'],['Ctrl+Enter בתוך הטקסט','סיום עריכה ומעבר לבאה'],['Esc','יציאה מהטקסט'],
  ['Ctrl+K','פיצול בסמן'],['Shift+M','מיזוג עם הבאה'],['Delete','מחיקה'],['Ctrl+I','נטוי'],['Ctrl+Shift+N','כתובית חדשה בסמן'],['Ctrl+R','קריאה חוזרת'],
  ['Shift+L','לולאה על הכתובית'],['= / - / \\','זום פנימה / החוצה / התאמה'],['R','אזורי הכתוביות'],['Ctrl+Z / Ctrl+Shift+Z','בטל / בצע שוב'],['Ctrl+Enter','זהה כתוביות'],
  ['Ctrl+M','ייצוא SRT'],['Ctrl+Alt+M','ייצוא ASS בסגנון של הכתוביות המקוריות'],['Ctrl+O','פתח וידאו'],['Ctrl+Shift+Q','תור לתיקייה'],['Ctrl+,','העדפות'],['F1','המסך הזה']];
@@ -1004,6 +1041,7 @@ document.addEventListener('keydown',e=>{const t=e.target;const typing=t&&(t.tagN
   if(C&&e.altKey&&k==='KeyM'){e.preventDefault();return exportSrt(false,'ass')}
   if(C&&k==='KeyM'){e.preventDefault();return exportSrt(Sh)}
   if(C&&Sh&&k==='KeyE'){e.preventDefault();return openSubKit()}if(C&&Sh&&k==='KeyT'){e.preventDefault();return openTiming()}if(C&&Sh&&k==='KeyR'){e.preventDefault();return openReport()}
+  if(!C&&!e.altKey&&k==='KeyG'){e.preventDefault();return jumpGap(Sh?-1:1)}
   if(C&&k==='KeyK'){e.preventDefault();return split()}if(C&&k==='KeyI'){e.preventDefault();return toggleItalic()}
   if(C&&Sh&&k==='KeyN'){e.preventDefault();return newCue()}if(C&&k==='KeyR'){e.preventDefault();return S.sel!=null&&reocr([S.sel])}
   if(C&&k==='KeyW'){e.preventDefault();return MENUS[0][1][7][2]()}

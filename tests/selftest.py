@@ -21,9 +21,14 @@ d = project.open_video(clip)
 s = {"surya": he, "paddle": not he, "lang": "he" if he else "auto", "tesseract": he}
 data = pipeline.run(d, s, stage=lambda n, a, b: print("##", n, flush=True))
 cues = data["cues"]
+print("deep check:", [(m["why"], m["a"], m["text"]) for m in data.get("missed", [])])
+if not he and [m for m in data.get("missed", []) if m["why"] != "speech"]:
+    bad_pre = [f"deep check flags text the run already has: {[m['text'] for m in data['missed'] if m['why'] != 'speech']}"]
+else:
+    bad_pre = []
 for c in cues:
     print(c["id"], c["pos"], c["a"], c["b"], repr(c["text"]), c["conf"], "italic" if c["italic"] else "", c["color"])
-bad = []
+bad = list(bad_pre)
 for t in truth["cues"]:
     m = [c for c in cues if c["pos"] == ("top" if t.get("top") else "bottom") and c["a"] <= (t["a"] + t["b"]) / 2 <= c["b"]]
     if not m:
@@ -165,6 +170,17 @@ _c = [{"id": i, "text": t, "conf": 1, "cands": []} for i, t in enumerate(
 _f = {c["id"]: c["text"] for c in pipeline.lang_filter(_c, "auto")}
 if _f.get(0) != "What do you think?\n- Never seen anything like it." or _f.get(1) != "Yehoshua Eldad,\nnice to meet you." or _f.get(2) != "Go home.":
     bad.append(f"language filter: {_f.get(0)!r} {_f.get(1)!r} {_f.get(2)!r}")
+
+# the deep check finds a subtitle the cues do not have (one taken out on purpose)
+if not he:
+    from rs import missed as _ms, ocr as _o2
+    _info = project.load(d)["info"]; _regs = project.load(d)["regions"]
+    _gone = [c for c in cues if c["pos"] == "bottom" and len(vote.key(c["text"])) > 6][1]
+    _rest = [c for c in cues if c is not _gone]
+    _sp = _ms.check(clip, _info, _regs, _rest, d, _o2.engine("paddle", "auto", "small", False), log=print,
+                    n=project.load(d).get("n_frames"))
+    if not [m for m in _sp if m["why"] == "gap" and vote.sim(m["text"], _gone["text"]) >= 0.6 and m["a"] <= _gone["b"] and m["b"] >= _gone["a"]]:
+        bad.append(f"deep check did not find the left-out cue {_gone['text']!r}: {[(m['why'], m['text']) for m in _sp]}")
 
 # picking frames from a long film: many ranges go to ffmpeg in a file (too long for the Windows command line)
 from rs import vio

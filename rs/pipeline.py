@@ -6,7 +6,7 @@ from . import words, vio, scan, ocr, vote, style, project
 
 DEFAULTS = {"lang": "auto", "paddle": True, "surya": True, "vote": True, "quality": "auto", "sens": 0.5,
             "min_frames": 6, "gpu": True, "picks": 5, "tesseract": False, "claude": False, "claude_all": False, "claude_key": "", "claude_model": "claude-sonnet-5-5",
-            "colour_filter": True, "graphics": True, "lang_filter": True}
+            "colour_filter": True, "graphics": True, "lang_filter": True, "deep_check": True}
 
 
 def _noop(*a, **k):
@@ -347,7 +347,7 @@ def run(d, s, log=print, prog=_noop, stage=_noop, live=None):
         el = max(0.001, time.time() - t_scan)
         L.set(frame=f, found=found, fps=round((f - A0) / el, 1), done=f - A0)
 
-    stage("סורק כל פריים", 0.03, 0.42)
+    stage("סורק כל פריים", 0.03, 0.36 if s.get("deep_check", True) else 0.42)
     L.set(phase="scan", total=total, frame=A0, done=0)
     L.start_scan_preview()
     if rng:
@@ -362,7 +362,7 @@ def run(d, s, log=print, prog=_noop, stage=_noop, live=None):
     nf = end - (rng[0] if rng else 0)
     log(f"נסרקו {nf} פריימים, נמצאו {len(segs)} קטעים עם טקסט ({round(time.time() - t0)} שניות)")
 
-    stage("קורא את הטקסט", 0.42, 0.97)
+    stage("קורא את הטקסט", 0.36, 0.76) if s.get("deep_check", True) else stage("קורא את הטקסט", 0.42, 0.97)
     L.set(phase="read", n=len(segs), done=0, found=len(segs))
     shutil.rmtree(os.path.join(d, "crops"), ignore_errors=True)
     os.makedirs(os.path.join(d, "crops"), exist_ok=True)
@@ -541,7 +541,7 @@ def run(d, s, log=print, prog=_noop, stage=_noop, live=None):
         flush_surya(force=True)
         shutil.rmtree(sdir, ignore_errors=True)
 
-    stage("מאחד ובודק", 0.97, 0.98)
+    stage("מאחד ובודק", 0.76 if s.get("deep_check", True) else 0.97, 0.77 if s.get("deep_check", True) else 0.98)
     removed = []
     cues = build(segs, regs, info, lang, d, s, removed)
     try:                                         # print-check: the subtitles' own typeface decides close calls
@@ -552,6 +552,23 @@ def run(d, s, log=print, prog=_noop, stage=_noop, live=None):
             render.refine(d, cues, st, log=log)
     except Exception as e:
         log(f"בדיקת הדפסה דולגה: {e}")
+    missed_spans = []
+    if s.get("deep_check", True):
+        stage("בדיקה עמוקה: מחפש כתוביות שפוספסו", 0.77, 0.98)
+        L.set(phase="deep", done=0, n=0)
+        from . import missed
+        try:
+            ink_for = lambda r, th: scan.Ink(th, r.get("v_fill", 235), s["sens"], wide=False,
+                                            hues=r.get("hues", []) if s.get("colour_filter", True) else None)
+            def dprog(x, i=0, n_=0):
+                prog(x); L.set(done=i, n=n_)
+            missed_spans = missed.check(video, info, regs, cues, d, det, strip=strip_graphics if s.get("graphics", True) else None,
+                                        inks=ink_for, lang=lang, log=log, prog=dprog, rng=rng, n=N)
+        except Exception as e:
+            log("הבדיקה העמוקה דולגה: " + str(e))
+        tm_ = project.timing(d)
+        for m_ in missed_spans:
+            m_["start"], m_["end"] = tm_(m_["a"], m_["b"])
     claude_err = None
     if s.get("claude") and s.get("claude_key"):
         stage("Claude בודק" + (" את כל הכתוביות" if s.get("claude_all") else " את מה שסומן לבדיקה"), 0.98, 1.0)
@@ -565,7 +582,8 @@ def run(d, s, log=print, prog=_noop, stage=_noop, live=None):
             claude_err = str(e)
     for r_ in removed:
         r_["start"], r_["end"] = project.timing(d)(r_["a"], r_["b"])
-    data = {"cues": cues, "made": time.time(), "settings": s, "engines": names, "frames": nf, "removed": removed, "claude_error": claude_err}
+    data = {"cues": cues, "made": time.time(), "settings": s, "engines": names, "frames": nf, "removed": removed,
+            "claude_error": claude_err, "missed": missed_spans}
     project.save_cues(d, data)
     rv = sum(1 for c in cues if c["review"])
     log(f"{len(cues)} כתוביות" + (f", {rv} מסומנות לבדיקה" if rv else "") + f" ({round(time.time() - t0)} שניות)")
