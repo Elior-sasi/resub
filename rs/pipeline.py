@@ -617,6 +617,18 @@ def _item(i, g, R):
 _END = re.compile(r"[.?!,:;…\-]+$")
 
 
+def _part_of(t1, t2):
+    """One text is the other with whole lines missing from its end ("So what? -So watch out," and the same
+    with its second line) - not a phrase that happens to be in it: "On the Internet." is its own cue before
+    "He filmed us doing "stuff"\nand put it on the Internet." (01:20:41, it was swallowed)."""
+    a = [vote.key(x) for x in t1.split("\n") if vote.key(x)]
+    b = [vote.key(x) for x in t2.split("\n") if vote.key(x)]
+    if len(a) == len(b):
+        return a == b
+    s, l = (a, b) if len(a) < len(b) else (b, a)
+    return l[:len(s)] == s
+
+
 def _same_cue(t1, t2, gap):
     """Two pieces back to back are one cue cut in two (picture moving behind it) - not two lines that only
     differ in punctuation ("No steps." then "No steps?") or in a letter or two. Real subtitle changes usually
@@ -753,7 +765,7 @@ def build(segs, regs, info, lang, d, s=None, removed=None):
         p = merged[-1] if merged else None
         gap = c["a"] - p["b"] if p else 99
         kp, kc = vote.key(p["text"]) if p else "", vote.key(c["text"])
-        if p and p["r"] == c["r"] and gap <= 3 and kc and kp and (kc in kp or kp in kc):
+        if p and p["r"] == c["r"] and gap <= 3 and kc and kp and _part_of(p["text"], c["text"]):
             # two pieces of one cue on top of each other, one read with a line missing: keep the whole one
             if len(kc) > len(kp):
                 c["segs"] = p["segs"] + c["segs"]; c["a"] = min(p["a"], c["a"]); c["b"] = max(p["b"], c["b"])

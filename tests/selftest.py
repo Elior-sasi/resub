@@ -145,6 +145,11 @@ _cs = [dict(engine="paddle", variant=_vv, k=_k, conf=1, text=_t) for _k, _vv, _t
         (4, "o", "Sorry for what?\n- Saying \"shit\"."), (0, "c", "Sorry for what?\nSaying shit.")]]
 if _v.decide(_cs)[0] != "Sorry for what?\n- Saying \"shit\".":
     bad.append(f"missed line: {_v.decide(_cs)[0]!r}")
+# a short cue whose words sit inside the next one is its own cue ("On the Internet." at 01:20:41) - only whole lines merge
+from rs import pipeline as _pp
+if _pp._part_of("On the Internet.", "He filmed us doing \"stuff\"\nand put it on the Internet.") or \
+        not _pp._part_of("So what? -So watch out,", "So what? -So watch out,\nboth of you. Why?"):
+    bad.append("merge of a cue inside another")
 # English as subtitles write it
 for _a, _b in (("You re late", "You're late"), ("I don t know", "I don't know"), ("Il ask you", "I'll ask you"),
                ("-l heard.", "- I heard."), ("I feel ill", "I feel ill"), ("What s up?", "What's up?")):
