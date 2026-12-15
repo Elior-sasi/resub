@@ -406,8 +406,10 @@ class H(BaseHTTPRequestHandler):
         if u.path == "/favicon.ico":
             return self._send(204, b"", "image/x-icon")
         if u.path == "/api/ping":
-            return self._send(200, {"app": "resub"})
+            return self._send(200, {"app": "resub", "window": WINDOW is not None and not CLOSED.is_set(),
+                                    "pid": os.getpid()})
         if u.path == "/api/status":
+            LAST_POLL[0] = time.time()
             from . import notify
             notify.report_focus(q.get("f", ["1"])[0] == "1")
             d = STATE["proj"]
@@ -556,6 +558,16 @@ class H(BaseHTTPRequestHandler):
         if u.path == "/api/log":                      # errors in the window, so a hang leaves a trace
             log("חלון: " + str(b.get("msg", ""))[:800])
             return self._send(200, {"ok": True})
+        if u.path == "/api/quit":                   # another Resub found this one without a window
+            self._send(200, {"ok": True}); threading.Thread(target=_quit, daemon=True).start(); return
+        if u.path == "/api/focus":
+            try:
+                WINDOW.restore(); WINDOW.show()
+                if time.time() - LAST_POLL[0] > 10:   # the page stopped asking for news: black or stuck - reload it
+                    WINDOW.load_url(URL[0])
+            except Exception:
+                pass
+            return self._send(200, {"ok": True})
         if u.path == "/api/pick_exe":
             import webview
             r = WINDOW.create_file_dialog(webview.OPEN_DIALOG, file_types=("תוכנה (*.exe)", "כל הקבצים (*.*)")) if WINDOW else None
@@ -661,6 +673,58 @@ def free_port(start=8790):
     return 0
 
 
+CLOSED = threading.Event()
+LAST_POLL = [time.time()]
+URL = [""]
+
+
+class Srv(ThreadingHTTPServer):
+    def handle_error(self, request, client_address):
+        # the player drops a video request when it seeks - normal, not worth thousands of log lines
+        if isinstance(sys.exc_info()[1], (ConnectionAbortedError, ConnectionResetError, BrokenPipeError)):
+            return
+        super().handle_error(request, client_address)
+
+
+def _quit():
+    """Leave for good: stop helper processes (Surya), then exit - a job thread or a worker must never keep a
+    Resub with no window alive (a second Resub then opened a black window that could not be closed)."""
+    time.sleep(0.2)
+    try:
+        import psutil
+        for ch in psutil.Process().children(recursive=True):
+            try:
+                ch.kill()
+            except Exception:
+                pass
+    except Exception:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(os.getpid())], capture_output=True,
+                           creationflags=0x08000000)
+    os._exit(0)
+
+
+def _others():
+    """Other Resubs already running: [(port, has_window)]."""
+    import urllib.request
+    out = []
+    for p in range(8790, 8800):
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{p}/api/ping", timeout=0.4) as r:
+                j = json.load(r)
+            if j.get("app") == "resub" and j.get("pid") != os.getpid():
+                out.append((p, j.get("window", True)))
+        except Exception:
+            continue
+    return out
+
+
+def _post(p, path, body=None, timeout=5):
+    import urllib.request
+    req = urllib.request.Request(f"http://127.0.0.1:{p}{path}", data=json.dumps(body or {}).encode(), method="POST")
+    return urllib.request.urlopen(req, timeout=timeout).read()
+
+
 def _handoff(path):
     """If Resub is already open, ask it to open `path` and return True."""
     import urllib.request
@@ -743,6 +807,17 @@ def main():
     except Exception:
         pass
     _after_update()
+    if "--server" not in sys.argv:
+        # a Resub left running without its window is closed; one with a window is brought forward instead
+        # of opening a second one next to it
+        for p, has_window in _others():
+            try:
+                if not has_window:
+                    _post(p, "/api/quit"); time.sleep(1.0)
+                elif not [a for a in sys.argv[1:] if not a.startswith("-")]:
+                    _post(p, "/api/focus"); close_splash(); return
+            except Exception:
+                pass
     args = [a for a in sys.argv[1:] if not a.startswith("-")]
     if args and os.path.exists(args[0]):
         if os.path.isfile(args[0]) and _handoff(os.path.abspath(args[0])):
@@ -767,9 +842,10 @@ def main():
     if "--server" not in sys.argv:
         threading.Thread(target=warm, daemon=True).start()
     port = free_port()
-    srv = ThreadingHTTPServer(("127.0.0.1", port), H)
+    srv = Srv(("127.0.0.1", port), H)
     srv.daemon_threads = True
     url = f"http://127.0.0.1:{port}/"
+    URL[0] = url
     print("Resub:", url, flush=True)
     if "--server" in sys.argv:
         close_splash()
@@ -783,8 +859,14 @@ def main():
                 WINDOW = webview.create_window("Resub", url, maximized=settings().get("open_maximized", True), **kw)
             except TypeError:
                 WINDOW = webview.create_window("Resub", url, **kw)
+            try:
+                WINDOW.events.closed += lambda *a: CLOSED.set()
+            except Exception:
+                pass
             close_splash()
             webview.start()
+            CLOSED.set()
+            _quit()                                  # the window is gone: nothing may keep Resub running
             return
         except Exception:
             traceback.print_exc()
