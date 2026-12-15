@@ -224,6 +224,12 @@ def _more_lines(cs):
     first = [key(l) for l in full[0]["text"].split("\n") if key(l)][0]
     if not all(sim(key(c["text"].split("\n")[0]), first) >= 0.7 for c in short if key(c["text"].split("\n")[0])):
         return cs                                            # the short ones are not the same first line
+    # the extra line must be words, in 2+ of the readings - not bits of a sign ("2'P0127", "nipdn", "00")
+    k_short = max(n(c) for c in short)
+    extra = ["\n".join([l for l in c["text"].split("\n") if key(l)][k_short:]) for c in sure]
+    good = [e for e in extra if (words.ratio(e) or 0) >= 0.5]
+    if len(good) < 2:
+        return cs
     return full
 
 
