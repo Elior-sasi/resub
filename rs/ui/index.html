@@ -297,7 +297,7 @@ table.cmp{width:100%;border-collapse:collapse}table.cmp th,table.cmp td{border-b
 #app{grid-template-columns:minmax(320px,var(--left,420px)) 4px minmax(0,1fr)}
 .brand{gap:8px}
 #frame{aspect-ratio:var(--ar,16/9)}
-#ocrbar{flex:none;min-height:3.4em;background:#101010;border-top:1px solid #2a2a2a;padding:6px 12px;display:flex;flex-direction:column;justify-content:center;gap:2px}
+#ocrbar{flex:none;height:4.4em;overflow:hidden;background:#101010;border-top:1px solid #2a2a2a;padding:6px 12px;display:flex;flex-direction:column;justify-content:center;gap:2px}
 #ocrbar[hidden]{display:none}
 #ocrbar #subs,#ocrbar #subs-top{position:static;font-size:1.35em;font-weight:600;text-align:center;white-space:pre-line;unicode-bidi:plaintext;text-shadow:none;color:#fff;line-height:1.3}
 #ocrbar #subs-top{font-size:1.05em;color:#bcd9ff}
@@ -804,7 +804,7 @@ function seek(f,quiet){stopShuttle();f=clamp(Math.round(f),0,S.n-1);S.frame=f;if
 let stillT=null;function showStill(d=40){clearTimeout(stillT);stillT=setTimeout(()=>{if(!S.proj||S.playable)return;still.src=`/api/frame?f=${S.frame}&w=${Math.min(1600,$('#frame').clientWidth*devicePixelRatio|0)}`;still.alt='פריים '+tc(S.frame)},d)}
 function follow(){const wrap=$('#tlwrap'),x=S.frame*pxf();if(x<wrap.scrollLeft+10||x>wrap.scrollLeft+wrap.clientWidth-30)wrap.scrollLeft=x-wrap.clientWidth/3}
 function at(f,pos){return live().find(c=>c.pos===pos&&f>=c.a&&f<=c.b)}
-function styleSub(e,c){e.textContent='';if(!c)return;e.textContent=c.text||'';e.style.fontStyle=c.italic?'italic':'normal';e.style.color=c.color&&!isWhite(c.color)?c.color:'#fff'}
+function styleSub(e,c){e.textContent='';e.style.fontSize='';e.style.lineHeight='';if(!c)return;e.textContent=c.text||'';if(e.closest('#ocrbar')&&(c.text||'').split('\n').length>2){e.style.fontSize='.95em';e.style.lineHeight='1.12'}e.style.fontStyle=c.italic?'italic':'normal';e.style.color=c.color&&!isWhite(c.color)?c.color:'#fff'}
 function updSubs(){styleSub($('#subs'),at(S.frame,'bottom'));styleSub($('#subs-top'),at(S.frame,'top'))}
 function updTime(){updSubs();$('#tc').textContent=tc(S.frame);$('#tc2').textContent=tc(S.frame);const ph=$('#playhead');if(ph)ph.style.left=S.frame*pxf()+'px'}
 const PLAY='<path d="M7 4v16l13-8z"/>',PAUSE='<path d="M6 4h4v16H6zm8 0h4v16h-4z"/>';
