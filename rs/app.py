@@ -10,7 +10,7 @@ CFG_DIR = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~/.confi
 CFG = os.path.join(CFG_DIR, "settings.json")
 DEF = {"lang": "auto", "paddle": True, "surya": True, "vote": True, "quality": "auto", "sens": 0.5, "min_frames": 6,
        "gpu": True, "tags": True, "colour": "minority", "rtl_marks": False, "overwrite": False, "notify": True,
-       "open_maximized": True, "ui_fs": 15, "auto_surya": False, "tesseract": False,
+       "open_maximized": True, "ui_fs": 15, "theme": "dark", "auto_surya": False, "tesseract": False,
        "claude": False, "claude_all": False, "claude_key": "", "claude_model": "claude-sonnet-5-5", "colour_filter": True, "graphics": True, "lang_filter": True, "deep_check": True,
        "subkit_path": ""}
 STATE = {"proj": None, "job": None, "log": [], "running": False, "error": None, "progress": None, "stage": "",
@@ -450,6 +450,25 @@ class H(BaseHTTPRequestHandler):
         if u.path == "/api/frame":
             jpg = frame_jpg(int(q.get("f", ["0"])[0]), int(q.get("w", ["0"])[0]))
             return self._send(200, jpg, "image/jpeg") if jpg else self._send(404, {"error": "frame"})
+        if u.path == "/api/thumb":
+            # a picture for the recent list: one frame a fifth into the film, made once and kept in the project
+            d = os.path.realpath(unquote(q.get("d", [""])[0]))
+            if not d.startswith(os.path.realpath(project.root())) or not os.path.isfile(os.path.join(d, "project.json")):
+                return self._send(404, {"error": "not found"})
+            th = os.path.join(d, "thumb.jpg")
+            if not os.path.isfile(th):
+                try:
+                    p = project.load(d); info = p["info"]
+                    n = p.get("n_frames") or int(info["duration"] * info["fps_num"] / info["fps_den"])
+                    img = vio.grab(p["video"], max(0, n // 5), info) if os.path.exists(p["video"]) else None
+                except Exception:
+                    img = None
+                if img is None:
+                    return self._send(404, {"error": "no frame"})
+                img = cv2.resize(img, (480, int(img.shape[0] * 480 / img.shape[1])), interpolation=cv2.INTER_AREA)
+                cv2.imwrite(th, img, [cv2.IMWRITE_JPEG_QUALITY, 82])
+            with open(th, "rb") as f:
+                return self._send(200, f.read(), "image/jpeg")
         if u.path == "/api/crop":
             name = os.path.basename(unquote(q.get("img", [""])[0]))
             full = os.path.join(STATE["proj"] or "", "crops", name)
@@ -801,6 +820,38 @@ def subkit_exe(chosen=None):
     return None
 
 
+VIDEO_SUFFIX = tuple(x[1:] for x in VIDEO_EXT.split())
+
+
+def _on_drop(e):
+    """A video dropped on the window opens like Ctrl+O (pywebview gives the full path only to a drop
+    handler registered from Python)."""
+    try:
+        files = (e.get("dataTransfer") or {}).get("files") or []
+        paths = [f.get("pywebviewFullPath") for f in files if f.get("pywebviewFullPath")]
+        vids = [p for p in paths if p.lower().endswith(VIDEO_SUFFIX)]
+        if not vids:
+            if paths:
+                log("זה לא קובץ וידאו: " + os.path.basename(paths[0]))
+            return
+        if STATE["running"] and STATE["job"] != "queue":
+            log("עבודה רצה - אפשר לפתוח סרט אחר כשהיא תסתיים")
+            return
+        open_video(vids[0])
+    except Exception:
+        traceback.print_exc()
+
+
+def _bind_drop(*a):
+    try:
+        from webview.dom import DOMEventHandler
+        doc = WINDOW.dom.document
+        doc.events.dragover += DOMEventHandler(lambda e: None, True, True)
+        doc.events.drop += DOMEventHandler(_on_drop, True, True)
+    except Exception:
+        traceback.print_exc()
+
+
 def main():
     global WINDOW
     try:
@@ -863,6 +914,10 @@ def main():
                 WINDOW = webview.create_window("Resub", url, **kw)
             try:
                 WINDOW.events.closed += lambda *a: CLOSED.set()
+            except Exception:
+                pass
+            try:
+                WINDOW.events.loaded += _bind_drop      # every page load: the page may reload itself
             except Exception:
                 pass
             close_splash()

@@ -58,8 +58,10 @@ def recent(n=12):
         if not p:
             continue
         c = vio.load_json(os.path.join(root(), name, "cues.json"), {"cues": []})
+        lv = [x for x in c.get("cues", []) if not x.get("deleted")]
         out.append({"dir": os.path.join(root(), name), "video": p.get("video"), "t": p.get("opened", 0),
-                    "n": len(c.get("cues", [])), "exists": os.path.exists(p.get("video") or "")})
+                    "n": len(lv), "rv": sum(1 for x in lv if x.get("review") and not x.get("checked")),
+                    "made": c.get("made", 0), "exists": os.path.exists(p.get("video") or "")})
     out.sort(key=lambda r: -r["t"])
     return out[:n]
 
