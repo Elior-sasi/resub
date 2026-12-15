@@ -128,7 +128,8 @@ def strip_graphics(crop, ink, lines, cx=None, W=None):
     lim = max(0.06, 0.6 * top)
     # dark print on a light background (a screen, a sign): little subtitle ink AND mostly light around it.
     # Little ink alone is no proof - a subtitle on a pale wall with a thin outline has little ink too.
-    dark_on_light = [c < lim and lt >= 0.45 for c, lt in zip(cov, light)]
+    # (a subtitle line over a bright floor still has ~0.09+ ink: "-Everything." at 00:38:33 had 0.091-0.103)
+    dark_on_light = [c < min(lim, 0.08) and lt >= 0.45 for c, lt in zip(cov, light)]
     if all(dark_on_light):
         return crop, len(parts), True
     inked = [f for f, c in zip(fill, cov) if c >= lim and f > 0]
