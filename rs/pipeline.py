@@ -387,7 +387,8 @@ def run(d, s, log=print, prog=_noop, stage=_noop, live=None, resume=True):
             shutil.rmtree(os.path.join(d, "crops"), ignore_errors=True)
         os.makedirs(os.path.join(d, "crops"), exist_ok=True)
         sdir = os.path.join(d, "surya_in")
-        shutil.rmtree(sdir, ignore_errors=True)
+        if at < 1:                                # resumed: pictures of cues not finished yet wait here for Surya
+            shutil.rmtree(sdir, ignore_errors=True)
         if "surya" in names:
             os.makedirs(sdir, exist_ok=True)
         need = {}
@@ -400,9 +401,11 @@ def run(d, s, log=print, prog=_noop, stage=_noop, live=None, resume=True):
         R_ = R
         queue = []                                    # cues waiting for Surya (it reads in batches)
         n_done = [int(SD.get("n_done", 0))] if at == 1 else [0]
-        done_frames = set(SD.get("done") or ()) if at == 1 else set()
-        save_read = ckpt.Every(lambda: ckpt.save(d, K, "read", regs=regs, segs=segs, end=end, done=done_frames,
-                                                 n_done=n_done[0], pct=round(len(done_frames) / max(1, len(need)), 3)))
+        # (cue, pick) pairs read - a frame can hold pieces of two cues; resuming goes by pair
+        done_pairs = set(SD.get("done") or ()) if at == 1 else set()
+        n_pairs = sum(len(v) for v in need.values())
+        save_read = ckpt.Every(lambda: ckpt.save(d, K, "read", regs=regs, segs=segs, end=end, done=done_pairs,
+                                                 n_done=n_done[0], pct=round(len(done_pairs) / max(1, n_pairs), 3)))
 
         def finished(i):
             """A cue is read by every engine: show it now."""
@@ -427,16 +430,24 @@ def run(d, s, log=print, prog=_noop, stage=_noop, live=None, resume=True):
             queue.clear()
         inks = {}
         W, H = info["width"], info["height"]
-        done = len(done_frames)
         if at == 1:                                   # what was read before the stop shows again
             for i, g in enumerate(segs):
                 if g.get("left") == 0:
                     L.cue(_item(i, g, R_), fps)
+                elif any(not os.path.exists(p_) for p_, _k, _v in g.get("svar", ())):
+                    # its pictures for Surya are gone (read and deleted after the save): read the cue again
+                    g["cands"] = []; g["svar"] = []; g["left"] = len(g["picks"]); g.pop("easy", None)
+                    done_pairs.difference_update((i, k) for k in range(len(g["picks"])))
             L.set(done=n_done[0])
-            log(f"ממשיך לקרוא: {len(done_frames)} מתוך {len(need)} פריימים נקראו לפני העצירה")
-        for f, fr in vio.frames_at(video, W, H, [(f, f) for f in sorted(need) if f not in done_frames], fps=info["fps_num"] / info["fps_den"],
+            log(f"ממשיך לקרוא: {n_done[0]} מתוך {len(segs)} קטעים נקראו לפני העצירה")
+        todo_f = sorted(f for f, v in need.items() if any(ik not in done_pairs for ik in v))
+        done = len(need) - len(todo_f)
+        for f, fr in vio.frames_at(video, W, H, [(f, f) for f in todo_f], fps=info["fps_num"] / info["fps_den"],
                                    times=project.frame_times(d)):
             for i, k in need.get(f, []):
+                if (i, k) in done_pairs:
+                    continue
+                done_pairs.add((i, k))
                 g = segs[i]; reg = R[g["r"]]
                 if g.get("easy") and k != 0:             # its first frames all read the same: enough (but the
                                                          # review picture comes from frame k=0)
@@ -565,7 +576,6 @@ def run(d, s, log=print, prog=_noop, stage=_noop, live=None, resume=True):
                         finished(i)
             if "surya" in names:
                 flush_surya()
-            done_frames.add(f)
             if not queue:                             # nothing waiting for Surya: a safe place to resume from
                 save_read()
             done += 1
