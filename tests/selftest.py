@@ -159,6 +159,11 @@ for _a in ("STIK", "rent", "PO JOT", "Ta87 ay 700", "old shirt...\ndifferent\nda
 for _a in ("Yeah.", "Ziva!", "What are you doing?\n- Nothing.", "OK."):
     if _kt(_a) != _a:
         bad.append(f"deep check dropped: {_a!r} -> {_kt(_a)!r}")
+# a word on a sign / logo is not a cue ("PEAVEY" on an amplifier); a shout in capitals is
+for _t, _c, _want in (("PEAVEY", "#b0a0e0", True), ("PEAVEY", "#ffffff", True), ("STOP!", "#ffffff", False),
+                      ("HELP ME", "#ffffff", False), ("NO WAY", "#ffffff", False), ("Why?", "#ffffff", False)):
+    if pipeline._sign({"text": _t, "color": _c}) != _want:
+        bad.append(f"_sign({_t!r}, {_c}) should be {_want}")
 # English as subtitles write it
 for _a, _b in (("You re late", "You're late"), ("I don t know", "I don't know"), ("Il ask you", "I'll ask you"),
                ("-l heard.", "- I heard."), ("I feel ill", "I feel ill"), ("What s up?", "What's up?")):

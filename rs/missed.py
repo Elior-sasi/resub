@@ -100,7 +100,7 @@ def speech(video, n, fps, lo=0, hi=None):
     return [(max(a, lo), min(b, hi)) for a, b in out if b >= lo and a <= hi]
 
 
-def _probe(video, info, frames, band, text_at, want):
+def _probe(video, info, frames, band, text_at, want, shown=None):
     """Walk the frames in the order given (consecutive, going up or down) while the band still shows `want`
     (sim >= 0.7); the last such frame. Reads by seeking near them (vio.run_from) - frames_at decoded the film
     from its start for every probe: the deep check of a feature film sat at 14,300 of 14,315 for over an hour."""
@@ -110,25 +110,27 @@ def _probe(video, info, frames, band, text_at, want):
     up = len(frames) < 2 or frames[1] > frames[0]
     lo, hi = min(frames), max(frames)
 
-    def ok(fr):
+    def ok(fr, f=None):
         t, _ = text_at(fr, r, y0, y1)
+        if shown is not None:
+            shown(f, fr)
         return bool(t) and vote.sim(vote.key(t), vote.key(want)) >= 0.7
     last = None
     if up:
         for f, fr in vio.run_from(video, lo, hi - lo + 1, info):
-            if not ok(fr):
+            if not ok(fr, f):
                 break
             last = f
     else:                                        # going back: read the stretch, then check from its end
         pics = list(vio.run_from(video, lo, hi - lo + 1, info))
         for f, fr in reversed(pics):
-            if not ok(fr):
+            if not ok(fr, f):
                 break
             last = f
     return last
 
 
-def settle(spans, cues, video, W, H, fps, n, bands, text_at, log=print, info=None):
+def settle(spans, cues, video, W, H, fps, n, bands, text_at, log=print, info=None, shown=None, found=None):
     """What the deep check found in the gaps, sorted out against the cues:
     - the same text past a cue's edge: read on frame by frame; under 3 frames more - nothing to fix (fades);
       more - the cue ends too early (or starts too late): 'time', with fix_a/fix_b,
@@ -155,22 +157,26 @@ def settle(spans, cues, video, W, H, fps, n, bands, text_at, log=print, info=Non
         if c is not None:
             fa, fb = c["a"], c["b"]
             if s["b"] > c["b"]:
-                e = _probe(video, info, list(range(s["b"] + 1, min(nxt - 2, s["b"] + far) + 1)), band, text_at, s["text"])
+                e = _probe(video, info, list(range(s["b"] + 1, min(nxt - 2, s["b"] + far) + 1)), band, text_at, s["text"], shown)
                 fb = min(nxt - 2, e if e is not None else s["b"])
             if s["a"] < c["a"]:
-                e = _probe(video, info, list(range(s["a"] - 1, max(prv + 2, s["a"] - far) - 1, -1)), band, text_at, s["text"])
+                e = _probe(video, info, list(range(s["a"] - 1, max(prv + 2, s["a"] - far) - 1, -1)), band, text_at, s["text"], shown)
                 fa = max(prv + 2, e if e is not None else s["a"])
             if c["a"] - fa < 3 and fb - c["b"] < 3:
                 continue                         # a frame or two at the edge (the samples fell there): nothing to fix
             s.update(why="time", cue=c["id"], fix_a=min(fa, c["a"]), fix_b=max(fb, c["b"]))
+            if found:
+                found(s["fix_b"] if s["fix_b"] > c["b"] else s["fix_a"], s["text"], "time")
         else:
             if band is None:
                 out.append(s); continue
-            e1 = _probe(video, info, list(range(s["a"] - 1, max(prv + 2, s["a"] - far) - 1, -1)), band, text_at, s["text"])
-            e2 = _probe(video, info, list(range(s["b"] + 1, min(nxt - 2, s["b"] + far) + 1)), band, text_at, s["text"])
+            e1 = _probe(video, info, list(range(s["a"] - 1, max(prv + 2, s["a"] - far) - 1, -1)), band, text_at, s["text"], shown)
+            e2 = _probe(video, info, list(range(s["b"] + 1, min(nxt - 2, s["b"] + far) + 1)), band, text_at, s["text"], shown)
             fa = e1 if e1 is not None else s["a"]
             fb = e2 if e2 is not None else s["b"]
             s.update(why="add", fix_a=fa, fix_b=max(fb, fa + 2))
+            if found:
+                found(fa, s["text"], "add")
         out.append(s)
     na, nt = sum(s["why"] == "add" for s in out), sum(s["why"] == "time" for s in out)
     if na or nt:
@@ -179,7 +185,9 @@ def settle(spans, cues, video, W, H, fps, n, bands, text_at, log=print, info=Non
 
 
 def check(video, info, regs, cues, d, eng, strip=None, inks=None, lang="auto", log=print, prog=None, rng=None,
-          stop=None, n=None):
+          stop=None, n=None, show=None):
+    """show: the app's live view (pipeline.Live) - the frame being read, with a frame around text found,
+    where the check is in the film, and every find as it comes (show.set(deep_finds=[...]))."""
     W, H = info["width"], info["height"]
     fps = info["fps_num"] / info["fps_den"]
     n = n or info.get("frames") or int(round(info["duration"] * fps))
@@ -199,6 +207,19 @@ def check(video, info, regs, cues, d, eng, strip=None, inks=None, lang="auto", l
     hits = []
     crops_dir = os.path.join(d, "crops"); os.makedirs(crops_dir, exist_ok=True)
 
+    last_boxes = []
+    finds = []
+
+    def shown(f, fr, boxes=()):
+        if show is not None:
+            show.set(frame=f)
+            show.frame(fr, boxes)
+
+    def found(f, text, why):
+        if show is not None:
+            finds.append({"f": f, "text": text, "why": why})
+            show.set(deep_finds=finds[-40:], deep_n=len(finds))
+
     def text_at(fr, r, y0, y1):
         """The subtitle-like text in one band of one frame ("" when none) and the band picture."""
         crop = np.ascontiguousarray(fr[y0:y1])
@@ -216,15 +237,19 @@ def check(video, info, regs, cues, d, eng, strip=None, inks=None, lang="auto", l
         lines = [ln for ln in lines if 0.45 * th <= ln["box"][3] - ln["box"][1] <= 1.8 * th
                  and ln["box"][0] <= W * 0.62 and ln["box"][2] >= W * 0.38]
         text = keep_text(vote.clean("\n".join(ln["text"] for ln in lines)))
-        return (text if text and _read_ok(text) else ""), crop
+        ok = bool(text and _read_ok(text))
+        last_boxes[:] = [(ln["box"][0], ln["box"][1] + y0, ln["box"][2], ln["box"][3] + y0) for ln in lines] if ok else []
+        return (text if ok else ""), crop
 
     for i, (f, fr) in enumerate(vio.frames_at(video, W, H, [(f, f) for f in frames], fps=fps)):
         if stop and stop():
             break
         if prog and i % 20 == 0:
             prog(i / max(1, len(frames)), i, len(frames))
+        seen = []
         for r, y0, y1 in bands:
             text, crop = text_at(fr, r, y0, y1)
+            seen += last_boxes
             if not text:
                 continue
             c = by_frame.get((r.get("pos", "bottom"), f))
@@ -242,6 +267,9 @@ def check(video, info, regs, cues, d, eng, strip=None, inks=None, lang="auto", l
                 why = "diff"
             hits.append({"f": f, "text": text, "why": why, "r": r["id"], "pos": r.get("pos", "bottom"),
                          "crop": crop, "y0": y0, "cue": c["id"] if c else None})
+            if not (hits[-2:-1] and hits[-2]["text"] == text):
+                found(f, text, why)
+        shown(f, fr, seen)
     # one entry per stretch: samples of the same kind and text close together
     spans = []
     for h in hits:
@@ -252,7 +280,8 @@ def check(video, info, regs, cues, d, eng, strip=None, inks=None, lang="auto", l
             continue
         spans.append({"a": h["f"], "b": h["f"], "text": h["text"], "why": h["why"], "r": h["r"], "pos": h["pos"],
                       "cue": h["cue"], "_crop": h["crop"]})
-    spans = settle(spans, live, video, W, H, fps, n, {r["id"]: (r, y0, y1) for r, y0, y1 in bands}, text_at, log, info=dict(info, width=W, height=H, fps=fps))
+    spans = settle(spans, live, video, W, H, fps, n, {r["id"]: (r, y0, y1) for r, y0, y1 in bands}, text_at, log,
+                   info=dict(info, width=W, height=H, fps=fps), shown=shown, found=found)
     # the sound: someone speaks and no cue, no text found either
     taken = np.zeros(n, bool)
     for s in spans:

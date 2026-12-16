@@ -523,6 +523,12 @@ html[data-theme=light] #busy-steps li{background:var(--card);color:var(--mut)}ht
 @media (prefers-reduced-motion:no-preference){.rvtoast{animation:rvin .2s ease-out}@keyframes rvin{from{opacity:0;transform:translateY(8px)}}}
 @media (forced-colors:active){.rvtext .wd{text-decoration-color:Highlight}.rvb{border:2px solid ButtonText}}
 #d-ask{width:min(460px,92vw);padding:22px 26px}#d-ask .asktxt{font-size:1.05em;line-height:1.5;margin:8px 0 18px;color:var(--fg)}#d-ask .dfoot{display:flex;gap:10px;justify-content:flex-start}
+#busy-finds{margin:6px 0 2px;background:rgba(255,255,255,.05);border-radius:10px;padding:8px 10px;font-size:.92em}
+#busy-finds .fh{font-weight:700;margin-bottom:4px}#busy-finds .fi{display:flex;gap:8px;align-items:baseline;padding:2px 0}
+#busy-finds .fw{flex:none;font-size:.85em;padding:0 8px;border-radius:8px;background:color-mix(in srgb,var(--miss) 22%,transparent);color:#ffd0b0}
+#busy-finds .fw.add,#busy-finds .fw.time{background:color-mix(in srgb,var(--ok) 22%,transparent);color:#a8f0c8}
+#busy-finds .ft{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;unicode-bidi:plaintext}#busy-finds .fc{flex:none;direction:ltr;opacity:.75;font-variant-numeric:tabular-nums}
+html[data-theme=light] #busy-finds{background:var(--card)}html[data-theme=light] #busy-finds .fw{color:var(--miss)}html[data-theme=light] #busy-finds .fw.add,html[data-theme=light] #busy-finds .fw.time{color:var(--ok)}
 </style>
 </head>
 <body>
@@ -565,7 +571,7 @@ html[data-theme=light] #busy-steps li{background:var(--card);color:var(--mut)}ht
     <div id="busy" role="region" aria-labelledby="busy-h" hidden>
       <h3><span id="busy-h">זיהוי</span><span class="left" id="busy-left"></span><span class="pct" id="busy-pct" aria-hidden="true"></span></h3>
       <p class="stg" id="busy-stg" aria-live="polite"></p>
-      <ol id="busy-steps" aria-label="שלבי הזיהוי" hidden></ol><p class="cnt" id="busy-cnt"></p><p class="sub" id="busy-sub"></p>
+      <ol id="busy-steps" aria-label="שלבי הזיהוי" hidden></ol><div id="busy-finds" role="log" aria-live="polite" aria-label="ממצאי הבדיקה העמוקה" hidden></div><p class="cnt" id="busy-cnt"></p><p class="sub" id="busy-sub"></p>
       <progress id="busy-bar" max="1" aria-labelledby="busy-h"></progress>
       <div class="row"><span id="busy-time"></span><span class="sp"></span><button id="busy-cancel">ביטול</button></div>
     </div>
@@ -872,7 +878,7 @@ function tmFix(){const minS=+$('#tm-min').value||0.7,gap=+$('#tm-gap').value||2;
 function tmMark(){const ids=new Set([...S.tm.short,...S.tm.touch].map(c=>c.id));S.tmIds=ids;$('#d-tm').close();setFilter('tm');say(`${ids.size} כתוביות ברשימה - תזמון לבדיקה`)}
 
 // ---- the end report: what was found, what was taken out (and can come back)
-const WHY={graphic:'שלט / מסך / קרדיט',plate:'לוחית / מספר',lang:'שפה אחרת'};
+const WHY={graphic:'שלט / מסך / קרדיט',plate:'לוחית / מספר',lang:'שפה אחרת',sign:'מילה על שלט / לוגו',junk:'זבל מהתמונה'};
 function openReport(){if(!S.proj)return;const L=live();const rv=L.filter(c=>c.review&&!c.checked).length,unk=L.filter(c=>(S.unk[c.id]||[]).length).length,
   filt=L.filter(c=>c.filtered).length,rm=S.removed.length,tm=tmFind(0.7,2);
   const ul=$('#rp-rows');ul.replaceChildren();
@@ -1113,7 +1119,7 @@ function applyLiveEdits(){const F=['text','checked','italic','pos','r','color','
   for(const lc of S.liveCues||[]){const o=S.liveOrig[lc.seg];if(!o)continue;const ch={};for(const k of F)if(JSON.stringify(lc[k])!==JSON.stringify(o[k]))ch[k]=lc[k];
     if(!Object.keys(ch).length)continue;const c=S.cues.find(x=>(x.segs||[x.seg]).includes(lc.seg));if(c){Object.assign(c,ch);n++}}
   S.liveOrig={};S.liveCues=null;if(n){save(0);say(`${n} תיקונים שעשית בזמן הזיהוי נשמרו`)}}
-function showBusy(s){showLive(s);showSteps(s);const b=$('#busy');if(!s.running){b.hidden=true;return}b.hidden=false;$('#busy-h').textContent=JOBN[s.job]||s.job;
+function showBusy(s){showLive(s);showSteps(s);showFinds(s);const b=$('#busy');if(!s.running){b.hidden=true;return}b.hidden=false;$('#busy-h').textContent=JOBN[s.job]||s.job;
   $('#busy-stg').textContent=s.stage||'';const bar=$('#busy-bar'),p=s.progress;
   if(p!=null){bar.value=p;$('#busy-pct').textContent=Math.floor(p*100)+'%'}else{bar.removeAttribute('value');$('#busy-pct').textContent=''}
   const ph=(s.live||{}).phase;const left=p>0.05&&s.elapsed>5&&ph!=='regions'?s.elapsed/p*(1-p):null;$('#busy-left').textContent=left!=null?'נותרו '+mmss(left):'מחשב זמן...';$('#busy-time').textContent='עברו '+mmss(s.elapsed)}
@@ -1263,6 +1269,14 @@ addEventListener('resize',()=>{renderTimeline();showStill()});
 function ask(title,text,okLabel){return new Promise(res=>{const d=$('#d-ask');$('#ask-h').textContent=title;$('#ask-t').textContent=text||'';$('#ask-ok').textContent=okLabel||'אישור';
   const done=v=>{d.removeEventListener('close',onc);$('#ask-ok').onclick=$('#ask-no').onclick=null;if(d.open)d.close();res(v)};const onc=()=>done(false);
   d.addEventListener('close',onc);$('#ask-ok').onclick=()=>done(true);$('#ask-no').onclick=()=>done(false);d.showModal();$('#ask-ok').focus()})}
+// deep check as it goes: where it is in the film (marker on the map) and what it found so far
+const FINDN={gap:'טקסט בלי כתובית',diff:'שורה שחסרה בכתובית',add:'נוספה כתובית',time:'הוארכה כתובית'};
+function showFinds(s){const L=s.live||{};const run=s.running&&(s.job==='run'||s.job==='queue');
+  const at=run&&L.phase&&L.phase!=='regions'?L.frame:null;if(at!==S.runAt){S.runAt=at;S.runFinds=run?(L.deep_finds||[]):[];heatSoon()}
+  const box=$('#busy-finds');const on=run&&L.phase==='deep';box.hidden=!on;if(!on)return;
+  const F=L.deep_finds||[],key=(L.deep_n||0)+':'+F.length;if(box.dataset.k===key)return;box.dataset.k=key;S.runFinds=F;
+  box.replaceChildren(el('div',{class:'fh',text:F.length?`נמצאו עד עכשיו: ${L.deep_n||F.length}`:'עוד לא נמצא כלום שהכתוביות פספסו'}),
+    ...F.slice(-3).reverse().map(x=>el('div',{class:'fi'},el('span',{class:'fw '+x.why,text:FINDN[x.why]||x.why}),el('span',{class:'ft',dir:'auto',text:(x.text||'').replace(/\n/g,' / ')}),el('span',{class:'fc',text:tc(x.f||0)}))))}
 // ================================================================ v2: start screen, run steps, heat map, review mode, fix-all
 async function loadRecent(){const r=await api('/api/recent');const ul=$('#w-recent');ul.replaceChildren();$('#w-rh').hidden=!r.recent.length;
   for(const it of r.recent){const nm=(it.video||'').split(/[\\/]/).pop();const n=it.n||0,rv=it.rv||0;
@@ -1298,7 +1312,9 @@ function drawHeat(){const cv=$('#heat-c');if(!cv)return;const dpr=devicePixelRat
   g.fillStyle=cs.getPropertyValue('--line2').trim()||'#444';for(const c of live()){g.fillRect(X(c.a),H*0.35,Math.max(1,X(c.b+1)-X(c.a)),H*0.3)}
   g.fillStyle=cs.getPropertyValue('--warn').trim();for(const c of live())if(c.review&&!c.checked){rv++;g.fillRect(X(c.a),0,Math.max(2*dpr,X(c.b+1)-X(c.a)),H)}
   g.fillStyle=cs.getPropertyValue('--miss').trim();for(const m of S.missed||[])if(m.why!=='speech'){ms++;g.fillRect(X(m.a),0,Math.max(2*dpr,X(m.b+1)-X(m.a)),H)}
+  g.fillStyle=cs.getPropertyValue('--miss').trim();for(const m of S.runFinds||[])g.fillRect(X(m.f),0,Math.max(2*dpr,3),H);
   g.fillStyle=cs.getPropertyValue('--strong').trim()||'#fff';g.fillRect(X(S.frame)-dpr,0,3*dpr,H);
+  if(S.runAt!=null){g.fillStyle=cs.getPropertyValue('--blue').trim();g.fillRect(X(S.runAt)-2*dpr,0,4*dpr,H);g.beginPath();g.moveTo(X(S.runAt)-5*dpr,0);g.lineTo(X(S.runAt)+5*dpr,0);g.lineTo(X(S.runAt),6*dpr);g.fill()}
   cv.setAttribute('aria-label',`מפת הסרט: ${rv} כתוביות לבדיקה, ${ms} מקומות שאולי פוספס בהם טקסט. G קופץ לחשוד הבא.`)}
 {const cv=$('#heat-c');cv.addEventListener('mousedown',e=>{if(!S.proj)return;const go=ev=>{const r=cv.getBoundingClientRect();seek(clamp((ev.clientX-r.left)/r.width,0,1)*(S.n-1))};go(e);
   const mv=ev=>go(ev),up=()=>{removeEventListener('mousemove',mv);removeEventListener('mouseup',up)};addEventListener('mousemove',mv);addEventListener('mouseup',up)})}

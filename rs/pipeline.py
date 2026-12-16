@@ -223,7 +223,7 @@ class Live:
         self.stop = threading.Event()
         self.th = None
         if box is not None:
-            box.update(phase="", frame=0, total=0, found=0, fps=0.0, v=0, img=None, cues=[], done=0, n=0)
+            box.update(phase="", frame=0, total=0, found=0, fps=0.0, v=0, img=None, cues=[], done=0, n=0, deep_finds=[], deep_n=0)
 
     def set(self, **kw):
         if self.box is not None:
@@ -563,7 +563,7 @@ def run(d, s, log=print, prog=_noop, stage=_noop, live=None):
             def dprog(x, i=0, n_=0):
                 prog(x); L.set(done=i, n=n_)
             missed_spans = missed.check(video, info, regs, cues, d, det, strip=strip_graphics if s.get("graphics", True) else None,
-                                        inks=ink_for, lang=lang, log=log, prog=dprog, rng=rng, n=N)
+                                        inks=ink_for, lang=lang, log=log, prog=dprog, rng=rng, n=N, show=L)
         except Exception as e:
             log("הבדיקה העמוקה דולגה: " + str(e))
         # what the deep check sorted out goes into the cues (marked for review): missed cues added, short ones lengthened
@@ -754,6 +754,20 @@ def _plate(c):
     return not c.get("color") or not style.is_white(c["color"])
 
 
+def _sign(c):
+    """A word on a sign or a logo read as a cue: "PEAVEY" on an amplifier (00:21:55), "BLAZER" - one line,
+    1-3 words all in capitals, no sentence marks, and either not in the subtitles' white or no real word in it.
+    A shout in capitals ("STOP!", "HELP ME") ends like a sentence or is made of real words in white."""
+    t = c["text"].strip()
+    if "\n" in t or re.search(r"[.?!…,？！。]", t) or re.search(r"[\u0590-\u05ff\u0600-\u06ff]", t):
+        return False
+    ws = re.findall(r"[^\W\d_]+", t)
+    if not ws or len(ws) > 3 or not all(re.fullmatch(r"[A-Z]+", w) for w in ws) or not any(len(w) >= 3 for w in ws):
+        return False
+    white = c.get("color") and style.is_white(c["color"])
+    return not white or not any(words.known(w) for w in ws if len(w) >= 3)
+
+
 def _gone(c, why, R=None):
     return {"a": c["a"], "b": c["b"], "text": c.get("text") or c.get("gtext") or "", "why": why,
             "r": c.get("r"), "pos": c.get("pos") or ((R or {}).get(c.get("r"), {}).get("pos", "bottom")),
@@ -829,6 +843,8 @@ def build(segs, regs, info, lang, d, s=None, removed=None):
         merged = [c for c in merged if not _plate(c)]
         removed += [_gone(c, "junk") for c in merged if _junk(c)]
         merged = [c for c in merged if not _junk(c)]
+        removed += [_gone(c, "sign") for c in merged if _sign(c)]
+        merged = [c for c in merged if not _sign(c)]
     if (s or {}).get("lang_filter", True):
         kept = lang_filter(merged, lang)
         ids = {id(c) for c in kept}
