@@ -230,6 +230,17 @@ try:
         bad.append(f"long pick gave {nget} of {len(many)}")
 except Exception as e:
     bad.append(f"long pick failed: {e}")
+# the page's scripts must at least parse (a "//" comment in a one-line statement ate the rest of showSteps -
+# "pc is not defined" on every poll, 2026-12-16)
+import shutil as _sh, subprocess as _sp
+if _sh.which("node"):
+    _js = ("const fs=require('fs');const h=fs.readFileSync(process.argv[1],'utf8');"
+           "for(const m of h.matchAll(/<script>([\\s\\S]*?)<\\/script>/g)){new Function(m[1])}")
+    _r = _sp.run(["node", "-e", _js, os.path.join(os.path.dirname(__file__), "..", "rs", "ui", "index.html")],
+                 capture_output=True, text=True)
+    if _r.returncode:
+        bad.append("ui script: " + _r.stderr[-400:])
+
 if bad:
     print("FAIL:\n  " + "\n  ".join(bad))
     sys.exit(1)
