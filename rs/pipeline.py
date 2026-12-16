@@ -754,7 +754,17 @@ def _plate(c):
     return not c.get("color") or not style.is_white(c["color"])
 
 
-def _sign(c):
+def _main_colour(cues):
+    """The colour most cues are printed in (white in most films, yellow in some)."""
+    from collections import Counter
+    cs = [c.get("color") for c in cues if c.get("color")]
+    if not cs:
+        return None
+    best = max(cs, key=lambda x: sum(1 for y in cs if style.near(x, y)))
+    return best
+
+
+def _sign(c, main=None):
     """A word on a sign or a logo read as a cue: "PEAVEY" on an amplifier (00:21:55), "BLAZER" - one line,
     1-3 words all in capitals, no sentence marks, and either not in the subtitles' white or no real word in it.
     A shout in capitals ("STOP!", "HELP ME") ends like a sentence or is made of real words in white."""
@@ -764,8 +774,10 @@ def _sign(c):
     ws = re.findall(r"[^\W\d_]+", t)
     if not ws or len(ws) > 3 or not all(re.fullmatch(r"[A-Z]+", w) for w in ws) or not any(len(w) >= 3 for w in ws):
         return False
-    white = c.get("color") and style.is_white(c["color"])
-    return not white or not any(words.known(w) for w in ws if len(w) >= 3)
+    # in the film's own subtitle colour (white, or yellow in a film with yellow subtitles) it must also have no real word
+    same = (style.near(c["color"], main) if main and c.get("color") else
+            bool(c.get("color")) and style.is_white(c["color"]))
+    return not same or not any(words.known(w) for w in ws if len(w) >= 3)
 
 
 def _gone(c, why, R=None):
@@ -843,8 +855,9 @@ def build(segs, regs, info, lang, d, s=None, removed=None):
         merged = [c for c in merged if not _plate(c)]
         removed += [_gone(c, "junk") for c in merged if _junk(c)]
         merged = [c for c in merged if not _junk(c)]
-        removed += [_gone(c, "sign") for c in merged if _sign(c)]
-        merged = [c for c in merged if not _sign(c)]
+        mc = _main_colour(merged)
+        removed += [_gone(c, "sign") for c in merged if _sign(c, mc)]
+        merged = [c for c in merged if not _sign(c, mc)]
     if (s or {}).get("lang_filter", True):
         kept = lang_filter(merged, lang)
         ids = {id(c) for c in kept}
