@@ -2,7 +2,7 @@
 (engines voting), how it looks (italic, colour, top/bottom)."""
 import os, re, shutil, threading, time
 import numpy as np, cv2
-from . import words, vio, scan, ocr, vote, style, project
+from . import words, vio, scan, ocr, vote, style, project, ckpt
 
 DEFAULTS = {"lang": "auto", "paddle": True, "surya": True, "vote": True, "quality": "auto", "sens": 0.5,
             "min_frames": 6, "gpu": True, "picks": 5, "tesseract": False, "claude": False, "claude_all": False, "claude_key": "", "claude_model": "claude-sonnet-5-5",
@@ -299,8 +299,9 @@ class Live:
 
 
 # ------------------------------------------------------------------ run
-def run(d, s, log=print, prog=_noop, stage=_noop, live=None):
-    """The whole job for project folder d with settings s."""
+def run(d, s, log=print, prog=_noop, stage=_noop, live=None, resume=True):
+    """The whole job for project folder d with settings s. resume: start from where a stopped run of the same video
+    with the same settings got to (rs/ckpt.py); False starts over."""
     s = dict(DEFAULTS, **{k: v for k, v in (s or {}).items() if v is not None})
     p = project.load(d)
     video, info = p["video"], p["info"]
@@ -321,11 +322,22 @@ def run(d, s, log=print, prog=_noop, stage=_noop, live=None):
         if rng[1] <= rng[0]:
             rng = None
     t0 = time.time()
+    K = ckpt.key(p, s)
+    RS = ckpt.load(d, K) if resume else None
+    if not resume:
+        ckpt.clear(d)
+    ORDER = ("scan", "read", "read_done", "deep", "deep_done", "claude")
+    at = ORDER.index(RS["step"]) if RS else -1
+    SD = RS["data"] if RS else {}
+    if RS:
+        log("ממשיך את הריצה שנעצרה " + ckpt.STEPS[RS["step"]])
 
     stage("מאתר את אזור הכתוביות", 0.0, 0.03)
     L = Live(live, video, info, [], s["sens"])
-    regs = p.get("regions")
-    if not regs or all(r.get("auto") for r in regs) and not p.get("regions_locked"):
+    regs = SD.get("regs") or p.get("regions")
+    if at >= 0:
+        pass
+    elif not regs or all(r.get("auto") for r in regs) and not p.get("regions_locked"):
         def sample(k, n, fr, boxes):
             L.set(phase="regions", done=k + 1, total=n)
             L.frame(fr, boxes, force=True)
@@ -353,247 +365,292 @@ def run(d, s, log=print, prog=_noop, stage=_noop, live=None):
     if rng:
         fps = info["fps_num"] / info["fps_den"]
         log(f"רק הטווח שסימנת: {vio_tc(rng[0], fps)} עד {vio_tc(rng[1], fps)}")
-    try:
-        segs, end = scan.scan(video, info, regs, {"sens": s["sens"], "min_frames": s["min_frames"],
-                                                  "colour": s.get("colour_filter", True)}, prog=prog,
-                              n_frames=N, rng=rng, tick=tick)
-    finally:
+    if at >= 0:                                   # scanned before the stop
         L.stop_preview()
+        segs, end = SD.get("segs"), SD["end"]
+    else:
+        try:
+            segs, end = scan.scan(video, info, regs, {"sens": s["sens"], "min_frames": s["min_frames"],
+                                                      "colour": s.get("colour_filter", True)}, prog=prog,
+                                  n_frames=N, rng=rng, tick=tick)
+        finally:
+            L.stop_preview()
+        ckpt.save(d, K, "scan", regs=regs, segs=segs, end=end)
     nf = end - (rng[0] if rng else 0)
-    log(f"נסרקו {nf} פריימים, נמצאו {len(segs)} קטעים עם טקסט ({round(time.time() - t0)} שניות)")
+    if at < 0:
+        log(f"נסרקו {nf} פריימים, נמצאו {len(segs)} קטעים עם טקסט ({round(time.time() - t0)} שניות)")
 
-    stage("קורא את הטקסט", 0.36, 0.76) if s.get("deep_check", True) else stage("קורא את הטקסט", 0.42, 0.97)
-    L.set(phase="read", n=len(segs), done=0, found=len(segs))
-    shutil.rmtree(os.path.join(d, "crops"), ignore_errors=True)
-    os.makedirs(os.path.join(d, "crops"), exist_ok=True)
-    sdir = os.path.join(d, "surya_in")
-    shutil.rmtree(sdir, ignore_errors=True)
-    if "surya" in names:
-        os.makedirs(sdir, exist_ok=True)
-    need = {}
-    for i, g in enumerate(segs):
-        g["picks"] = picks(g, s["picks"] if s["vote"] else 1)
-        g["cands"] = []; g["svar"] = []; g["left"] = len(g["picks"])
-        for k, f in enumerate(g["picks"]):
-            need.setdefault(f, []).append((i, k))
-    R_ = R
-    queue = []                                    # cues waiting for Surya (it reads in batches)
-    n_done = [0]
+    if at < 2:
+        stage("קורא את הטקסט", 0.36, 0.76) if s.get("deep_check", True) else stage("קורא את הטקסט", 0.42, 0.97)
+        L.set(phase="read", n=len(segs), done=0, found=len(segs))
+        if at < 1:
+            shutil.rmtree(os.path.join(d, "crops"), ignore_errors=True)
+        os.makedirs(os.path.join(d, "crops"), exist_ok=True)
+        sdir = os.path.join(d, "surya_in")
+        shutil.rmtree(sdir, ignore_errors=True)
+        if "surya" in names:
+            os.makedirs(sdir, exist_ok=True)
+        need = {}
+        for i, g in enumerate(segs):
+            if at < 1:
+                g["picks"] = picks(g, s["picks"] if s["vote"] else 1)
+                g["cands"] = []; g["svar"] = []; g["left"] = len(g["picks"])
+            for k, f in enumerate(g["picks"]):
+                need.setdefault(f, []).append((i, k))
+        R_ = R
+        queue = []                                    # cues waiting for Surya (it reads in batches)
+        n_done = [int(SD.get("n_done", 0))] if at == 1 else [0]
+        done_frames = set(SD.get("done") or ()) if at == 1 else set()
+        save_read = ckpt.Every(lambda: ckpt.save(d, K, "read", regs=regs, segs=segs, end=end, done=done_frames,
+                                                 n_done=n_done[0], pct=round(len(done_frames) / max(1, len(need)), 3)))
 
-    def finished(i):
-        """A cue is read by every engine: show it now."""
-        n_done[0] += 1
-        L.set(done=n_done[0])
-        L.cue(_item(i, segs[i], R_), fps)
+        def finished(i):
+            """A cue is read by every engine: show it now."""
+            n_done[0] += 1
+            L.set(done=n_done[0])
+            L.cue(_item(i, segs[i], R_), fps)
 
-    def flush_surya(force=False):
-        imgs = sum(len(segs[i]["svar"]) for i in queue)
-        if not queue or (imgs < 72 and not force):
-            return
-        jobs = [(i, p_, k, v) for i in queue for p_, k, v in segs[i]["svar"]]
-        res = eng["surya"].read_paths([j[1] for j in jobs])
-        for (i, p_, k, v), lines in zip(jobs, res):
-            segs[i]["cands"].append({"engine": "surya", "variant": v, "k": k, "lines": lines})
-            try:
-                os.remove(p_)
-            except OSError:
-                pass
-        for i in queue:
-            finished(i)
-        queue.clear()
-    inks = {}
-    W, H = info["width"], info["height"]
-    done = 0
-    for f, fr in vio.frames_at(video, W, H, [(f, f) for f in sorted(need)], fps=info["fps_num"] / info["fps_den"],
-                               times=project.frame_times(d)):
-        for i, k in need.get(f, []):
-            g = segs[i]; reg = R[g["r"]]
-            if g.get("easy") and k != 0:             # its first frames all read the same: enough (but the
-                                                     # review picture comes from frame k=0)
-                g["left"] -= 1
-                if g["left"] == 0:
-                    finished(i)
-                continue
-            th = reg["text_h"] * H
-            if g["r"] not in inks:
-                inks[g["r"]] = scan.Ink(th, reg.get("v_fill", 235), s["sens"], wide=False,
-                                        hues=reg.get("hues", []) if s.get("colour_filter", True) else None)
-            X0, Y0, X1, Y1 = crop_box(g, reg, info)
-            crop = np.ascontiguousarray(fr[Y0:Y1, X0:X1])
-            L.set(frame=f)
-            m = None
-            boxes = None
-            first = {}
-            only = False
-            rd = "paddle" if "paddle" in fast else None
-            first_lines = eng[rd].read(crop) if rd else det.read(crop)
-            # text running into the side of the picture: the line is longer than the scan saw - widen and
-            # read this cue again from here on (what was read cut short is dropped)
-            touch = any((ln["box"][0] <= 2 and X0 > 0) or (ln["box"][2] >= crop.shape[1] - 3 and X1 < W)
-                        for ln in first_lines)
-            if touch and not g.get("xpad"):
-                g["xpad"] = int(max(3 * th, 0.12 * W))
+        def flush_surya(force=False):
+            imgs = sum(len(segs[i]["svar"]) for i in queue)
+            if not queue or (imgs < 72 and not force):
+                return
+            jobs = [(i, p_, k, v) for i in queue for p_, k, v in segs[i]["svar"]]
+            res = eng["surya"].read_paths([j[1] for j in jobs])
+            for (i, p_, k, v), lines in zip(jobs, res):
+                segs[i]["cands"].append({"engine": "surya", "variant": v, "k": k, "lines": lines})
+                try:
+                    os.remove(p_)
+                except OSError:
+                    pass
+            for i in queue:
+                finished(i)
+            queue.clear()
+        inks = {}
+        W, H = info["width"], info["height"]
+        done = len(done_frames)
+        if at == 1:                                   # what was read before the stop shows again
+            for i, g in enumerate(segs):
+                if g.get("left") == 0:
+                    L.cue(_item(i, g, R_), fps)
+            L.set(done=n_done[0])
+            log(f"ממשיך לקרוא: {len(done_frames)} מתוך {len(need)} פריימים נקראו לפני העצירה")
+        for f, fr in vio.frames_at(video, W, H, [(f, f) for f in sorted(need) if f not in done_frames], fps=info["fps_num"] / info["fps_den"],
+                                   times=project.frame_times(d)):
+            for i, k in need.get(f, []):
+                g = segs[i]; reg = R[g["r"]]
+                if g.get("easy") and k != 0:             # its first frames all read the same: enough (but the
+                                                         # review picture comes from frame k=0)
+                    g["left"] -= 1
+                    if g["left"] == 0:
+                        finished(i)
+                    continue
+                th = reg["text_h"] * H
+                if g["r"] not in inks:
+                    inks[g["r"]] = scan.Ink(th, reg.get("v_fill", 235), s["sens"], wide=False,
+                                            hues=reg.get("hues", []) if s.get("colour_filter", True) else None)
                 X0, Y0, X1, Y1 = crop_box(g, reg, info)
                 crop = np.ascontiguousarray(fr[Y0:Y1, X0:X1])
+                L.set(frame=f)
+                m = None
+                boxes = None
+                first = {}
+                only = False
+                rd = "paddle" if "paddle" in fast else None
                 first_lines = eng[rd].read(crop) if rd else det.read(crop)
-                g["cands"] = []; g["svar"] = []; g["redo_pic"] = True
-            # the band was read whole (a line the scan missed still counts); the readers get the rows with text
-            # in them - a tall picture with the text small in it reads worse (Surya most of all)
-            missed = False
-            if first_lines:
-                py0 = min(ln["box"][1] for ln in first_lines); py1 = max(ln["box"][3] for ln in first_lines)
-                # a line Paddle did not find (a "-Everything." over a bright floor) still has subtitle ink:
-                # rows of ink next to the found lines are kept in the picture, and it is read again
-                ink_rows = inks[g["r"]].mask(crop).sum(axis=1) >= max(3, 0.05 * th)
-                runs, r0 = [], None
-                for yy, on in enumerate(list(ink_rows) + [False]):
-                    if on and r0 is None:
-                        r0 = yy
-                    elif not on and r0 is not None:
-                        if yy - r0 >= 0.3 * th:
-                            runs.append((r0, yy))
-                        r0 = None
-                for a_, b_ in runs:
-                    if b_ <= py0 and py0 - b_ <= 1.2 * th and a_ < py0 - 0.2 * th:
-                        py0 = a_; missed = True
-                for a_, b_ in runs:
-                    if a_ >= py1 and a_ - py1 <= 1.2 * th and b_ > py1 + 0.2 * th:
-                        py1 = b_; missed = True
-                ty0 = int(max(0, py0 - 0.6 * th))
-                ty1 = int(min(crop.shape[0], py1 + 0.6 * th))
-                if ty1 - ty0 >= 8 and (ty0 > 0 or ty1 < crop.shape[0]):
-                    crop = np.ascontiguousarray(crop[ty0:ty1]); Y0 += ty0; Y1 = Y0 + crop.shape[0]
-                    sh = lambda q: dict(q, box=[q["box"][0], q["box"][1] - ty0, q["box"][2], q["box"][3] - ty0])
-                    first_lines = [dict(sh(ln), **({"parts": [sh(q) for q in ln["parts"]]} if "parts" in ln else {}))
-                                   for ln in first_lines]
-            if missed:                               # read the tighter picture again: the line may show now
-                first_lines = eng[rd].read(crop) if rd else det.read(crop)
-                g["missed"] = True                   # and no early stop for this cue
-            if rd:
-                first[rd] = first_lines
-            if s.get("graphics", True):            # signs, screens and plates in the picture: painted over
-                clean_crop, ndrop, only = strip_graphics(crop, inks[g["r"]], first_lines, cx=W / 2 - X0, W=W)
-                if only:
-                    g["graphic"] = g.get("graphic", 0) + 1
-                    g.setdefault("gtext", _text(first_lines))
-                    fast_k = []
+                # text running into the side of the picture: the line is longer than the scan saw - widen and
+                # read this cue again from here on (what was read cut short is dropped)
+                touch = any((ln["box"][0] <= 2 and X0 > 0) or (ln["box"][2] >= crop.shape[1] - 3 and X1 < W)
+                            for ln in first_lines)
+                if touch and not g.get("xpad"):
+                    g["xpad"] = int(max(3 * th, 0.12 * W))
+                    X0, Y0, X1, Y1 = crop_box(g, reg, info)
+                    crop = np.ascontiguousarray(fr[Y0:Y1, X0:X1])
+                    first_lines = eng[rd].read(crop) if rd else det.read(crop)
+                    g["cands"] = []; g["svar"] = []; g["redo_pic"] = True
+                # the band was read whole (a line the scan missed still counts); the readers get the rows with text
+                # in them - a tall picture with the text small in it reads worse (Surya most of all)
+                missed = False
+                if first_lines:
+                    py0 = min(ln["box"][1] for ln in first_lines); py1 = max(ln["box"][3] for ln in first_lines)
+                    # a line Paddle did not find (a "-Everything." over a bright floor) still has subtitle ink:
+                    # rows of ink next to the found lines are kept in the picture, and it is read again
+                    ink_rows = inks[g["r"]].mask(crop).sum(axis=1) >= max(3, 0.05 * th)
+                    runs, r0 = [], None
+                    for yy, on in enumerate(list(ink_rows) + [False]):
+                        if on and r0 is None:
+                            r0 = yy
+                        elif not on and r0 is not None:
+                            if yy - r0 >= 0.3 * th:
+                                runs.append((r0, yy))
+                            r0 = None
+                    for a_, b_ in runs:
+                        if b_ <= py0 and py0 - b_ <= 1.2 * th and a_ < py0 - 0.2 * th:
+                            py0 = a_; missed = True
+                    for a_, b_ in runs:
+                        if a_ >= py1 and a_ - py1 <= 1.2 * th and b_ > py1 + 0.2 * th:
+                            py1 = b_; missed = True
+                    ty0 = int(max(0, py0 - 0.6 * th))
+                    ty1 = int(min(crop.shape[0], py1 + 0.6 * th))
+                    if ty1 - ty0 >= 8 and (ty0 > 0 or ty1 < crop.shape[0]):
+                        crop = np.ascontiguousarray(crop[ty0:ty1]); Y0 += ty0; Y1 = Y0 + crop.shape[0]
+                        sh = lambda q: dict(q, box=[q["box"][0], q["box"][1] - ty0, q["box"][2], q["box"][3] - ty0])
+                        first_lines = [dict(sh(ln), **({"parts": [sh(q) for q in ln["parts"]]} if "parts" in ln else {}))
+                                       for ln in first_lines]
+                if missed:                               # read the tighter picture again: the line may show now
+                    first_lines = eng[rd].read(crop) if rd else det.read(crop)
+                    g["missed"] = True                   # and no early stop for this cue
+                if rd:
+                    first[rd] = first_lines
+                if s.get("graphics", True):            # signs, screens and plates in the picture: painted over
+                    clean_crop, ndrop, only = strip_graphics(crop, inks[g["r"]], first_lines, cx=W / 2 - X0, W=W)
+                    if only:
+                        g["graphic"] = g.get("graphic", 0) + 1
+                        g.setdefault("gtext", _text(first_lines))
+                        fast_k = []
+                    else:
+                        fast_k = fast
+                    if ndrop and not only:
+                        crop = clean_crop; first = {}
                 else:
                     fast_k = fast
-                if ndrop and not only:
-                    crop = clean_crop; first = {}
-            else:
-                fast_k = fast
-            for n in fast_k:
-                lines = first.get(n) or eng[n].read(crop)
-                g["cands"].append({"engine": n, "variant": "o", "k": k, "lines": lines})
-                if n == "paddle":                  # Paddle's boxes are tight; Tesseract's take in picture edges
-                    boxes = boxes or [ln["box"] for ln in lines]
-            pic = k == 0 or g.pop("redo_pic", False)  # the review picture, its letters, slant and colour
-            if pic:
-                if boxes:                          # the picture for review: just the text, with some room
-                    m_ = 0.6 * th
-                    tx0 = int(max(0, X0 + min(b[0] for b in boxes) - m_)); tx1 = int(min(W, X0 + max(b[2] for b in boxes) + m_))
-                    ty0 = int(max(0, Y0 + min(b[1] for b in boxes) - m_ * 0.6)); ty1 = int(min(H, Y0 + max(b[3] for b in boxes) + m_ * 0.6))
-                    g["crop"] = [tx0, ty0, tx1, ty1]
-                else:
-                    g["crop"] = [X0, Y0, X1, Y1]
-                a_, b_, c_, d_ = g["crop"]
-                cv2.imwrite(os.path.join(d, "crops", f"s{i}.jpg"), fr[b_:d_, a_:c_], [cv2.IMWRITE_JPEG_QUALITY, 92])
-                g["tight"] = (a_ - X0, b_ - Y0, c_ - X0, d_ - Y0)
-            if only:
-                pass                               # only signs/screens in this frame: nothing to read
-            elif s["vote"] or not fast:
-                cv_img, m = clean_variant(crop, inks[g["r"]], th, boxes)
-                up = upscaled(crop)
-                for n in fast:
-                    g["cands"].append({"engine": n, "variant": "c", "k": k, "lines": eng[n].read(cv_img)})
-                    g["cands"].append({"engine": n, "variant": "u", "k": k, "lines": half(eng[n].read(up))})
+                for n in fast_k:
+                    lines = first.get(n) or eng[n].read(crop)
+                    g["cands"].append({"engine": n, "variant": "o", "k": k, "lines": lines})
+                    if n == "paddle":                  # Paddle's boxes are tight; Tesseract's take in picture edges
+                        boxes = boxes or [ln["box"] for ln in lines]
+                pic = k == 0 or g.pop("redo_pic", False)  # the review picture, its letters, slant and colour
                 if pic:
-                    g["shear"] = style.italic(m)
-                    g["color"] = style.colour(crop, m)
+                    if boxes:                          # the picture for review: just the text, with some room
+                        m_ = 0.6 * th
+                        tx0 = int(max(0, X0 + min(b[0] for b in boxes) - m_)); tx1 = int(min(W, X0 + max(b[2] for b in boxes) + m_))
+                        ty0 = int(max(0, Y0 + min(b[1] for b in boxes) - m_ * 0.6)); ty1 = int(min(H, Y0 + max(b[3] for b in boxes) + m_ * 0.6))
+                        g["crop"] = [tx0, ty0, tx1, ty1]
+                    else:
+                        g["crop"] = [X0, Y0, X1, Y1]
+                    a_, b_, c_, d_ = g["crop"]
+                    cv2.imwrite(os.path.join(d, "crops", f"s{i}.jpg"), fr[b_:d_, a_:c_], [cv2.IMWRITE_JPEG_QUALITY, 92])
+                    g["tight"] = (a_ - X0, b_ - Y0, c_ - X0, d_ - Y0)
+                if only:
+                    pass                               # only signs/screens in this frame: nothing to read
+                elif s["vote"] or not fast:
+                    cv_img, m = clean_variant(crop, inks[g["r"]], th, boxes)
+                    up = upscaled(crop)
+                    for n in fast:
+                        g["cands"].append({"engine": n, "variant": "c", "k": k, "lines": eng[n].read(cv_img)})
+                        g["cands"].append({"engine": n, "variant": "u", "k": k, "lines": half(eng[n].read(up))})
+                    if pic:
+                        g["shear"] = style.italic(m)
+                        g["color"] = style.colour(crop, m)
+                        save_mask(d, i, m, g)
+                    if "surya" in names:
+                        po, pc, pu = (os.path.join(sdir, f"{i}_{k}_{v}.png") for v in "ocu")
+                        cv2.imwrite(po, crop); cv2.imwrite(pc, cv_img); cv2.imwrite(pu, up)
+                        g["svar"] += [(po, k, "o"), (pc, k, "c"), (pu, k, "u")]
+                if pic and m is None:
+                    _, m = clean_variant(crop, inks[g["r"]], th, boxes)
+                    g["shear"] = style.italic(m); g["color"] = style.colour(crop, m)
                     save_mask(d, i, m, g)
-                if "surya" in names:
-                    po, pc, pu = (os.path.join(sdir, f"{i}_{k}_{v}.png") for v in "ocu")
-                    cv2.imwrite(po, crop); cv2.imwrite(pc, cv_img); cv2.imwrite(pu, up)
-                    g["svar"] += [(po, k, "o"), (pc, k, "c"), (pu, k, "u")]
-            if pic and m is None:
-                _, m = clean_variant(crop, inks[g["r"]], th, boxes)
-                g["shear"] = style.italic(m); g["color"] = style.colour(crop, m)
-                save_mask(d, i, m, g)
-            L.frame(fr, [(X0, Y0, X1, Y1)], masks=[(X0, Y0, m)] if m is not None else ())
-            if "surya" not in names and not g.get("easy") and not g.get("missed"):
-                rd_ = [c_ for c_ in g["cands"] if c_["engine"] == "paddle" and c_["variant"] in ("o", "u")]
-                ks = {c_["k"] for c_ in rd_}
-                if len(ks) >= 2 and len({_text(c_["lines"]) for c_ in rd_}) == 1 and \
-                        all(ln.get("conf", 1) >= 0.95 for c_ in rd_ for ln in c_["lines"]) and _text(rd_[0]["lines"]).strip():
-                    g["easy"] = True
-            g["left"] -= 1
-            if g["left"] == 0:
-                if "surya" in names:
-                    queue.append(i)
-                else:
-                    finished(i)
+                L.frame(fr, [(X0, Y0, X1, Y1)], masks=[(X0, Y0, m)] if m is not None else ())
+                if "surya" not in names and not g.get("easy") and not g.get("missed"):
+                    rd_ = [c_ for c_ in g["cands"] if c_["engine"] == "paddle" and c_["variant"] in ("o", "u")]
+                    ks = {c_["k"] for c_ in rd_}
+                    if len(ks) >= 2 and len({_text(c_["lines"]) for c_ in rd_}) == 1 and \
+                            all(ln.get("conf", 1) >= 0.95 for c_ in rd_ for ln in c_["lines"]) and _text(rd_[0]["lines"]).strip():
+                        g["easy"] = True
+                g["left"] -= 1
+                if g["left"] == 0:
+                    if "surya" in names:
+                        queue.append(i)
+                    else:
+                        finished(i)
+            if "surya" in names:
+                flush_surya()
+            done_frames.add(f)
+            if not queue:                             # nothing waiting for Surya: a safe place to resume from
+                save_read()
+            done += 1
+            prog(done / max(1, len(need)))
         if "surya" in names:
-            flush_surya()
-        done += 1
-        prog(done / max(1, len(need)))
-    if "surya" in names:
-        flush_surya(force=True)
-        shutil.rmtree(sdir, ignore_errors=True)
+            flush_surya(force=True)
+            shutil.rmtree(sdir, ignore_errors=True)
+        ckpt.save(d, K, "read_done", regs=regs, segs=segs, end=end)
 
     stage("מאחד ובודק", 0.76 if s.get("deep_check", True) else 0.97, 0.77 if s.get("deep_check", True) else 0.98)
-    removed = []
-    cues = build(segs, regs, info, lang, d, s, removed)
-    try:                                         # print-check: the subtitles' own typeface decides close calls
-        from . import render
-        st = render.calibrate(d, cues, info, log=log)
-        if st:
-            p = project.load(d); p["style"] = st; project.save(d, p)
-            render.refine(d, cues, st, log=log)
-    except Exception as e:
-        log(f"בדיקת הדפסה דולגה: {e}")
-    missed_spans = []
-    if s.get("deep_check", True):
-        stage("בדיקה עמוקה: מחפש כתוביות שפוספסו", 0.77, 0.98)
-        L.set(phase="deep", done=0, n=0)
-        from . import missed
-        try:
-            ink_for = lambda r, th: scan.Ink(th, r.get("v_fill", 235), s["sens"], wide=False,
-                                            hues=r.get("hues", []) if s.get("colour_filter", True) else None)
-            def dprog(x, i=0, n_=0):
-                prog(x); L.set(done=i, n=n_)
-            missed_spans = missed.check(video, info, regs, cues, d, det, strip=strip_graphics if s.get("graphics", True) else None,
-                                        inks=ink_for, lang=lang, log=log, prog=dprog, rng=rng, n=N, show=L)
+    if at >= 3:                                  # the cues were made before the stop
+        cues, removed = SD["cues"], SD["removed"]
+    else:
+        removed = []
+        cues = build(segs, regs, info, lang, d, s, removed)
+    if at < 3:
+        try:                                     # print-check: the subtitles' own typeface decides close calls
+            from . import render
+            st = render.calibrate(d, cues, info, log=log)
+            if st:
+                p = project.load(d); p["style"] = st; project.save(d, p)
+                render.refine(d, cues, st, log=log)
         except Exception as e:
-            log("הבדיקה העמוקה דולגה: " + str(e))
-        # what the deep check sorted out goes into the cues (marked for review): missed cues added, short ones lengthened
-        apply_deep(cues, missed_spans, int(s.get("min_frames", 6)), _main_colour(cues))
-        missed_spans = [m_ for m_ in missed_spans if m_["why"] not in ("add", "time")]
-        tm_ = project.timing(d)
-        for c_ in cues:
-            c_["start"], c_["end"] = tm_(c_["a"], c_["b"])
-        for m_ in missed_spans:
-            m_["start"], m_["end"] = tm_(m_["a"], m_["b"])
-    tidy(cues, removed, log)
+            log(f"בדיקת הדפסה דולגה: {e}")
+    if at >= 4:                                  # the deep check was done before the stop
+        missed_spans = SD.get("missed") or []
+    else:
+        missed_spans = []
+        if s.get("deep_check", True):
+            stage("בדיקה עמוקה: מחפש כתוביות שפוספסו", 0.77, 0.98)
+            L.set(phase="deep", done=0, n=0)
+            from . import missed
+            dsave = ckpt.Every(lambda st_: ckpt.save(d, K, "deep", regs=regs, end=end, cues=cues, removed=removed,
+                                                     dstate=st_, pct=st_.get("pct")))
+            try:
+                ink_for = lambda r, th: scan.Ink(th, r.get("v_fill", 235), s["sens"], wide=False,
+                                                hues=r.get("hues", []) if s.get("colour_filter", True) else None)
+                def dprog(x, i=0, n_=0):
+                    prog(x); L.set(done=i, n=n_)
+                missed_spans = missed.check(video, info, regs, cues, d, det,
+                                            strip=strip_graphics if s.get("graphics", True) else None,
+                                            inks=ink_for, lang=lang, log=log, prog=dprog, rng=rng, n=N, show=L,
+                                            state=SD.get("dstate") if at == 3 else None, save=dsave)
+            except Exception as e:
+                if type(e).__name__ == "Cancelled":  # the user stopped the run: stop (it can go on later)
+                    raise
+                log("הבדיקה העמוקה דולגה: " + str(e))
+            # what the deep check sorted out goes into the cues (marked for review): missed cues added, short ones lengthened
+            apply_deep(cues, missed_spans, int(s.get("min_frames", 6)), _main_colour(cues))
+            missed_spans = [m_ for m_ in missed_spans if m_["why"] not in ("add", "time")]
+            tm_ = project.timing(d)
+            for c_ in cues:
+                c_["start"], c_["end"] = tm_(c_["a"], c_["b"])
+            for m_ in missed_spans:
+                m_["start"], m_["end"] = tm_(m_["a"], m_["b"])
+        tidy(cues, removed, log)
+        ckpt.save(d, K, "deep_done", regs=regs, end=end, cues=cues, removed=removed, missed=missed_spans)
     claude_err = None
     if s.get("claude") and s.get("claude_key"):
         stage("Claude בודק" + (" את כל הכתוביות" if s.get("claude_all") else " את מה שסומן לבדיקה"), 0.98, 1.0)
         allc = bool(s.get("claude_all"))
-        L.set(phase="claude", done=0, n=len(cues) if allc else sum(1 for c in cues if c["review"]), all=allc)
         from . import claude
+        csave = ckpt.Every(lambda: ckpt.save(d, K, "claude", regs=regs, end=end, cues=cues, removed=removed,
+                                             missed=missed_spans))
         try:
-            nC = len(cues) if allc else sum(1 for c in cues if c["review"])
+            # after a stop, the cues Claude already answered are not sent again ('_cl')
+            ids = [c["id"] for c in cues if not c.get("_cl")] if allc else None
+            nC = len(ids) if allc else sum(1 for c in cues if c["review"] and not c.get("checked") and not c.get("_cl"))
+            L.set(phase="claude", done=0, n=nC, all=allc)
             def cprog(x):
                 prog(x); L.set(done=int(round(x * nC)))
-            claude.check(d, cues, s, log=log, prog=cprog, only=[c["id"] for c in cues] if allc else None)
+            claude.check(d, cues, s, log=log, prog=cprog, only=ids, save=csave)
         except Exception as e:                         # the cues are ready - Claude's step only adds to them
+            if type(e).__name__ == "Cancelled":
+                raise
             log("בדיקת Claude דולגה: " + str(e))
             claude_err = str(e)
+    for c_ in cues:
+        c_.pop("_cl", None)
     for r_ in removed:
         r_["start"], r_["end"] = project.timing(d)(r_["a"], r_["b"])
     data = {"cues": cues, "made": time.time(), "settings": s, "engines": names, "frames": nf, "removed": removed,
             "claude_error": claude_err, "missed": missed_spans}
     project.save_cues(d, data)
+    ckpt.clear(d)                                # finished: nothing to resume
     rv = sum(1 for c in cues if c["review"])
     log(f"{len(cues)} כתוביות" + (f", {rv} מסומנות לבדיקה" if rv else "") + f" ({round(time.time() - t0)} שניות)")
     prog(1.0)

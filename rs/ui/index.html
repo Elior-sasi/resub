@@ -777,7 +777,8 @@ async function reload(){const d=await api('/api/project');
   ['#q-run','#q-export','#q-regions','#q-review'].forEach(s=>$(s).disabled=false);
   if(first){S.undo=[];S.redo=[];S.sel=null;S.frame=0;setPlayable(d.playable,true);fit()}else setPlayable(d.playable);
   renderAll();updTime();
-  if(!S.cues.length&&first)say('לחץ "זהה כתוביות" (Ctrl+Enter) כדי להתחיל');else say(`${live().length} כתוביות`)}
+  if(!S.cues.length&&first)say('לחץ "זהה כתוביות" (Ctrl+Enter) כדי להתחיל');else say(`${live().length} כתוביות`);
+  if(first&&d.resume&&!S.running)setTimeout(run,400)}
 function setPlayable(p,force){if(p===S.playable&&!force)return;S.playable=p;
   if(p){vid.src='/api/video?k='+Date.now();vid.style.display='';still.style.display='none';vid.addEventListener('loadeddata',()=>seek(S.frame,true),{once:true})}
   else{vid.removeAttribute('src');vid.load();vid.style.display='none';still.style.display='block';showStill()}}
@@ -1074,8 +1075,13 @@ $('#reg-auto').onclick=async()=>{await api('/api/regions',{regions:null});S.regs
 $('#reg-done').onclick=()=>regEdit(false);$('#q-regions').onclick=()=>regEdit(!S.regEdit);
 
 // ================================================================ jobs & status
-async function run(){if(!S.proj)return;if(S.cues.length&&!await ask('לזהות מחדש'+(S.range?' (רק בטווח שסימנת)':'')+'?','הכתוביות והתיקונים הנוכחיים יוחלפו.','לזהות מחדש'))return;await flush();
-  S.liveN=0;S.liveOrig={};S.liveV=-1;const r=await api('/api/run',{job:'run'});if(!r.ok)return say(r.error||'לא התחיל',true);
+// a run that stopped (the computer restarted, the window closed, cancelled) can go on from where it got to
+async function run(){if(!S.proj)return;let resume=false;const R=S.data&&S.data.resume;
+  if(R){const when=new Date(R.time*1000).toLocaleString('he-IL',{dateStyle:'short',timeStyle:'short'});
+    const a=await ask('להמשיך את הריצה שנעצרה?',`הריצה הקודמת של הסרט הזה נעצרה ${R.label}${R.pct!=null?` (${Math.round(R.pct*100)}% מהשלב)`:''}, ב-${when}. אפשר להמשיך משם, או להתחיל מההתחלה.`,'להמשיך מאיפה שנעצרה','להתחיל מההתחלה');
+    if(a===null)return;resume=a}
+  else if(S.cues.length&&!await ask('לזהות מחדש'+(S.range?' (רק בטווח שסימנת)':'')+'?','הכתוביות והתיקונים הנוכחיים יוחלפו.','לזהות מחדש'))return;await flush();
+  S.liveN=0;S.liveOrig={};S.liveV=-1;const r=await api('/api/run',{job:'run',resume});if(!r.ok)return say(r.error||'לא התחיל',true);
   S.cues=[];S.missed=[];S.removed=[];S.sel=null;S.undo=[];S.redo=[];renderAll()}
 async function reocr(ids){if(S.running)return say('אפשר לקרוא שוב אחרי שהזיהוי מסתיים',true);await flush();const r=await api('/api/run',{job:'reocr',ids});if(!r.ok)say(r.error||'לא התחיל',true)}
 async function askClaude(ids){if(S.running)return say('אפשר אחרי שהעבודה הנוכחית מסתיימת',true);await flush();const r=await api('/api/run',{job:'claude',ids});if(!r.ok)say(r.error||'לא התחיל',true)}
@@ -1266,8 +1272,9 @@ document.querySelectorAll('[data-split]').forEach(sp=>{sp.addEventListener('mous
   const up=()=>{removeEventListener('mousemove',mv);removeEventListener('mouseup',up)};addEventListener('mousemove',mv);addEventListener('mouseup',up)})});
 addEventListener('resize',()=>{renderTimeline();showStill()});
 // in-app question (in place of the browser's confirm box)
-function ask(title,text,okLabel){return new Promise(res=>{const d=$('#d-ask');$('#ask-h').textContent=title;$('#ask-t').textContent=text||'';$('#ask-ok').textContent=okLabel||'אישור';
-  const done=v=>{d.removeEventListener('close',onc);$('#ask-ok').onclick=$('#ask-no').onclick=null;if(d.open)d.close();res(v)};const onc=()=>done(false);
+// noLabel: a second real choice - then the answer is true / false, and null when the dialog is closed (Esc)
+function ask(title,text,okLabel,noLabel){return new Promise(res=>{const d=$('#d-ask');$('#ask-h').textContent=title;$('#ask-t').textContent=text||'';$('#ask-ok').textContent=okLabel||'אישור';$('#ask-no').textContent=noLabel||'ביטול';
+  const done=v=>{d.removeEventListener('close',onc);$('#ask-ok').onclick=$('#ask-no').onclick=null;if(d.open)d.close();res(v)};const onc=()=>done(noLabel?null:false);
   d.addEventListener('close',onc);$('#ask-ok').onclick=()=>done(true);$('#ask-no').onclick=()=>done(false);d.showModal();$('#ask-ok').focus()})}
 // deep check as it goes: where it is in the film (marker on the map) and what it found so far
 const FINDN={gap:'טקסט בלי כתובית',diff:'שורה שחסרה בכתובית',add:'נוספה כתובית',time:'הוארכה כתובית'};

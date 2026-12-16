@@ -62,6 +62,16 @@ def stage(name, a, b):
     prog(0)
 
 
+def resume_info(d, p=None):
+    """Where a stopped run of this project got to, if the current settings can go on from there (rs/ckpt.py)."""
+    try:
+        from . import ckpt, pipeline
+        s = dict(pipeline.DEFAULTS, **{k: v for k, v in settings().items() if v is not None})
+        return ckpt.info(d, ckpt.key(p or project.load(d), s))
+    except Exception:
+        return None
+
+
 def P(*a):
     return os.path.join(STATE["proj"], *a)
 
@@ -69,7 +79,8 @@ def P(*a):
 # ------------------------------------------------------------------ jobs
 def job_run():
     from . import pipeline
-    pipeline.run(STATE["proj"], settings(), log=log, prog=prog, stage=stage, live=LIVE)
+    pipeline.run(STATE["proj"], settings(), log=log, prog=prog, stage=stage, live=LIVE,
+                 resume=bool(ARGS.get("resume", True)))
 
 
 def job_reocr():
@@ -435,7 +446,7 @@ class H(BaseHTTPRequestHandler):
             if not p.get("n_frames") and n:
                 p["n_frames"] = n; project.save(d, p)
             return self._send(200, {"dir": d, "project": p, "cues": project.cues(d), "n_frames": n or int(p["info"]["duration"] * p["info"]["fps"]),
-                                    "playable": play_path(d) is not None})
+                                    "playable": play_path(d) is not None, "resume": resume_info(d, p)})
         if u.path == "/api/live.jpg":
             img = LIVE.get("img")
             return self._send(200, img, "image/jpeg") if img else self._send(404, {"error": "no frame"})

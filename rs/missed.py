@@ -185,8 +185,10 @@ def settle(spans, cues, video, W, H, fps, n, bands, text_at, log=print, info=Non
 
 
 def check(video, info, regs, cues, d, eng, strip=None, inks=None, lang="auto", log=print, prog=None, rng=None,
-          stop=None, n=None, show=None):
-    """show: the app's live view (pipeline.Live) - the frame being read, with a frame around text found,
+          stop=None, n=None, show=None, state=None, save=None):
+    """state/save: resume a check that stopped - state {"i": frames read, "hits": found so far}; save(state) is
+    called after every frame (the caller keeps it to once a minute).
+    show: the app's live view (pipeline.Live) - the frame being read, with a frame around text found,
     where the check is in the film, and every find as it comes (show.set(deep_finds=[...]))."""
     W, H = info["width"], info["height"]
     fps = info["fps_num"] / info["fps_den"]
@@ -204,11 +206,19 @@ def check(video, info, regs, cues, d, eng, strip=None, inks=None, lang="auto", l
     for r in regs:
         y0, y1 = int(r["y0"] * H), int(r["y1"] * H)
         bands.append((r, y0, y1))
-    hits = []
+    i0 = int((state or {}).get("i", 0))
+    hits = list((state or {}).get("hits") or [])
+    if i0:
+        log(f"בדיקה עמוקה: ממשיך מפריים {i0} מתוך {len(frames)}")
     crops_dir = os.path.join(d, "crops"); os.makedirs(crops_dir, exist_ok=True)
 
     last_boxes = []
     finds = []
+    for h in hits:                                     # a resumed check shows what it found before
+        if show is not None and not (finds and finds[-1]["text"] == h["text"]):
+            finds.append({"f": h["f"], "text": h["text"], "why": h["why"]})
+    if show is not None and finds:
+        show.set(deep_finds=finds[-40:], deep_n=len(finds))
 
     def shown(f, fr, boxes=()):
         if show is not None:
@@ -241,9 +251,11 @@ def check(video, info, regs, cues, d, eng, strip=None, inks=None, lang="auto", l
         last_boxes[:] = [(ln["box"][0], ln["box"][1] + y0, ln["box"][2], ln["box"][3] + y0) for ln in lines] if ok else []
         return (text if ok else ""), crop
 
-    for i, (f, fr) in enumerate(vio.frames_at(video, W, H, [(f, f) for f in frames], fps=fps)):
+    for i, (f, fr) in enumerate(vio.frames_at(video, W, H, [(f, f) for f in frames[i0:]], fps=fps), start=i0):
         if stop and stop():
             break
+        if save:
+            save({"i": i, "hits": hits, "pct": round(i / max(1, len(frames)), 3)})
         if prog and i % 20 == 0:
             prog(i / max(1, len(frames)), i, len(frames))
         seen = []

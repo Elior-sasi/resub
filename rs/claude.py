@@ -81,16 +81,17 @@ def ask(key, img_path, c, before, after, lang, model=MODEL):
             "scene": str(j.get("kind") or "").lower().startswith("scene")}
 
 
-def check(d, cues, s, log=print, prog=None, only=None):
+def check(d, cues, s, log=print, prog=None, only=None, save=None):
     """Send cues marked for review (or the ids in `only`) to Claude. Changes `cues` in place; returns how many
-    it changed."""
+    it changed. save(): called as answers come (the caller keeps it to once a minute) - each answered cue gets
+    '_cl', so a run resumed after a stop does not send it again."""
     from . import vote
     key = (s.get("claude_key") or "").strip()
     if not key:
         return 0
     live = [c for c in cues if not c.get("deleted")]
     idx = {id(c): n for n, c in enumerate(live)}
-    todo = [c for c in live if (c["id"] in only if only is not None else c.get("review") and not c.get("checked"))
+    todo = [c for c in live if not c.get("_cl") and (c["id"] in only if only is not None else c.get("review") and not c.get("checked"))
             and c.get("img") and os.path.exists(os.path.join(d, "crops", c["img"]))]
     if not todo:
         return 0
@@ -116,6 +117,10 @@ def check(d, cues, s, log=print, prog=None, only=None):
             done[0] += 1
             if prog:
                 prog(done[0] / len(todo))
+            if save:
+                save()                           # the cues as answered so far (this one not yet)
+            if r:
+                c["_cl"] = True
             if not r or not vote.key(r["text"]):
                 return
             if r.get("scene"):
@@ -148,6 +153,8 @@ def check(d, cues, s, log=print, prog=None, only=None):
 
     with ThreadPoolExecutor(4) as ex:
         list(ex.map(one, todo))
+    for c in live:                               # the step ended: nothing to resume from
+        c.pop("_cl", None)
     if err:
         raise RuntimeError(err[0])
     diff = sum(1 for c in todo if c.get("claude_diff"))

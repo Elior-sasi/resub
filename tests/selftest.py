@@ -228,6 +228,52 @@ if not he:
     if not _t or abs(_t[0]["fix_b"] - _real_b) > 3:
         bad.append(f"deep check did not lengthen the cut cue to {_real_b}: {[(m['why'], m.get('cue'), m.get('fix_b')) for m in _sp2]}")
 
+# a run that stops (the computer restarted) goes on from where it got to and ends the same as a run that did not
+from rs import ckpt as _ck
+if os.path.exists(_ck.path(d)):
+    bad.append("a finished run left resume.pkl behind")
+os.environ["RS_CKPT_SEC"] = "0"
+class _Stop(Exception):                     # like the app's Cancelled
+    pass
+_Stop.__name__ = "Cancelled"
+def _stopped_at(when):
+    cur = [""]
+    def st(n, a, b):
+        cur[0] = n
+    def pg(x):
+        if when(cur[0], x):
+            raise _Stop()
+    try:
+        pipeline.run(d, s, stage=st, prog=pg, resume=False)
+    except _Stop:
+        pass
+    k = _ck.load(d)
+    return k["step"] if k else None
+def _same(a_, b_):
+    return [(c["a"], c["b"], c["text"]) for c in a_["cues"]] == [(c["a"], c["b"], c["text"]) for c in b_["cues"]]
+for _name, _when, _want in (("reading", lambda n, x: n.startswith("קורא") and x > 0.4, "read"),
+                            ("deep check", lambda n, x: n.startswith("בדיקה עמוקה") and x > 0.3, "deep")):
+    if he and _want != "read":
+        continue
+    _step = _stopped_at(_when)
+    if _step != _want:
+        bad.append(f"stop in {_name}: saved step {_step!r}, wanted {_want!r}")
+        continue
+    _logs = []
+    _again = pipeline.run(d, s, log=_logs.append)
+    if not any("ממשיך את הריצה שנעצרה" in x for x in _logs):
+        bad.append(f"stop in {_name}: the next run did not resume ({_logs[:3]})")
+    if not _same(_again, data):
+        bad.append(f"stop in {_name}: resumed run differs: {[(c['a'], c['b'], c['text']) for c in _again['cues']]}")
+    if os.path.exists(_ck.path(d)):
+        bad.append(f"stop in {_name}: resume.pkl left after the resumed run")
+# other settings: the saved state is not used
+_stopped_at(lambda n, x: n.startswith("קורא") and x > 0.4)
+if _ck.load(d, _ck.key(project.load(d), dict(pipeline.DEFAULTS, **dict(s, sens=0.9)))):
+    bad.append("a stopped run would resume with other settings")
+_ck.clear(d)
+os.environ.pop("RS_CKPT_SEC", None)
+
 # picking frames from a long film: many ranges go to ffmpeg in a file (too long for the Windows command line)
 from rs import vio
 import numpy as np
