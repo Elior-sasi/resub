@@ -1285,7 +1285,7 @@ const STEPS=[['scan','סריקה'],['read','קריאה'],['deep','בדיקה ע�
 function showSteps(s){const ol=$('#busy-steps');const on=s.running&&(s.job==='run'||s.job==='queue');ol.hidden=!on;if(!on)return;
   const L=s.live||{};const ph=L.phase==='regions'?'scan':L.phase;const cfg=S.cfg||{};const cur=STEPS.findIndex(x=>x[0]===ph);
   ol.replaceChildren();STEPS.forEach(([k,name],i)=>{const off=k==='deep'&&cfg.deep_check===false||k==='claude'&&!cfg.claude;
-    const st=off?'off':i<cur?'done':i===cur?'now':'';const tot=L.total||L.n||0;const pc=i<cur?100:i===cur&&tot?Math.min(100,Math.round((L.done||0)/tot*100)):0;
+    const st=off?'off':i<cur?'done':i===cur?'now':'';const tot=(L.phase==='scan'||L.phase==='regions'?L.total:L.n)||0;   // each step counts its own: frames for the scan, cues for the readingconst pc=i<cur?100:i===cur&&tot?Math.min(100,Math.round((L.done||0)/tot*100)):0;
     const sub=off?'כבוי':i<cur?'הסתיים':i===cur?(tot?pc+'%':'מתחיל'):'ממתין';
     ol.append(el('li',{class:st,'aria-current':i===cur?'step':'false'},el('b',{text:`${i+1}. ${name}`}),el('span',{text:sub}),el('div',{class:'sb','aria-hidden':'true'},el('i',{style:`width:${pc}%`}))))})}
 

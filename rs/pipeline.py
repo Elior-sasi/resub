@@ -581,7 +581,10 @@ def run(d, s, log=print, prog=_noop, stage=_noop, live=None):
         L.set(phase="claude", done=0, n=len(cues) if allc else sum(1 for c in cues if c["review"]), all=allc)
         from . import claude
         try:
-            claude.check(d, cues, s, log=log, prog=prog, only=[c["id"] for c in cues] if allc else None)
+            nC = len(cues) if allc else sum(1 for c in cues if c["review"])
+            def cprog(x):
+                prog(x); L.set(done=int(round(x * nC)))
+            claude.check(d, cues, s, log=log, prog=cprog, only=[c["id"] for c in cues] if allc else None)
         except Exception as e:                         # the cues are ready - Claude's step only adds to them
             log("בדיקת Claude דולגה: " + str(e))
             claude_err = str(e)
