@@ -567,7 +567,7 @@ def run(d, s, log=print, prog=_noop, stage=_noop, live=None):
         except Exception as e:
             log("הבדיקה העמוקה דולגה: " + str(e))
         # what the deep check sorted out goes into the cues (marked for review): missed cues added, short ones lengthened
-        apply_deep(cues, missed_spans)
+        apply_deep(cues, missed_spans, int(s.get("min_frames", 6)), _main_colour(cues))
         missed_spans = [m_ for m_ in missed_spans if m_["why"] not in ("add", "time")]
         tm_ = project.timing(d)
         for c_ in cues:
@@ -599,7 +599,7 @@ def run(d, s, log=print, prog=_noop, stage=_noop, live=None):
     return data
 
 
-def apply_deep(cues, spans):
+def apply_deep(cues, spans, min_frames=6, main_colour=None):
     """Deep-check results into the cues: 'time' moves a cue's edges out (fix_a/fix_b), 'add' makes a new cue
     from the text read there. Both are marked for review (deep: 'time' / 'add') so they are looked at."""
     by = {c["id"]: c for c in cues}
@@ -610,6 +610,9 @@ def apply_deep(cues, spans):
             c["a"], c["b"] = min(c["a"], m["fix_a"]), max(c["b"], m["fix_b"])
             c["review"] = True; c["deep"] = "time"
         elif m["why"] == "add":
+            # the same bar as the scan's own cues: long enough, and not junk or a sign word ("Tan al 700", 3 frames)
+            if m["fix_b"] - m["fix_a"] + 1 < min_frames or _junk(m) or _sign(dict(m, color=main_colour), main_colour):
+                continue
             nid += 1
             cues.append({"id": nid, "seg": None, "segs": [], "r": m["r"], "pos": m["pos"], "a": m["fix_a"],
                          "b": m["fix_b"], "text": m["text"], "conf": 0.7, "italic": False, "color": "#ffffff",
