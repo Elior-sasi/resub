@@ -18,7 +18,19 @@ STATE = {"proj": None, "job": None, "log": [], "running": False, "error": None, 
 RANGE = [0.0, 1.0]
 WINDOW = None
 LOCK = threading.Lock()
-QUEUE = []                       # [{"path", "status", "msg", "srt"}]
+QUEUE_F = os.path.join(CFG_DIR, "queue.json")
+# [{"path", "status", "msg", "srt"}] - kept on disk, so a restart (or an update) does not lose the list;
+# one that was running when the app stopped waits again (the run itself goes on from its saved point, rs/ckpt.py)
+QUEUE = [dict(q, status="waiting" if q.get("status") == "running" else q.get("status", "waiting"))
+         for q in (vio.load_json(QUEUE_F, []) or []) if isinstance(q, dict) and q.get("path")]
+
+
+def save_queue():
+    try:
+        os.makedirs(CFG_DIR, exist_ok=True)
+        vio.save_json(QUEUE_F, QUEUE)
+    except Exception:
+        pass
 PROXY = {}                       # proj dir -> {"state", "progress"}
 ARGS = {}
 LIVE = {}                        # the running job's live view (pipeline.Live fills it)
@@ -99,6 +111,7 @@ def job_queue():
         if STATE["cancel"]:
             raise Cancelled()
         q.update(status="running", msg="")
+        save_queue()
         base = i / len(todo); span = 1 / len(todo)
 
         def st(name, a, b, q=q):
@@ -114,11 +127,13 @@ def job_queue():
             log(f"נשמר: {out}")
         except Cancelled:
             q.update(status="waiting", msg="בוטל")
+            save_queue()
             raise
         except Exception as e:
             q.update(status="error", msg=str(e)[:200])
             log(f"שגיאה ב-{os.path.basename(q['path'])}: {e}")
             traceback.print_exc()
+        save_queue()
 
 
 UPDATE = {}
@@ -276,6 +291,38 @@ def set_title():
 
 
 FRAMES = {}
+
+
+PEAKS = {}                        # project dir -> "busy" / "none" while/after making peaks.bin
+
+
+def make_peaks(d):
+    """Loudness of each video frame: ffmpeg decodes the sound at 2000 Hz mono, the loudest sample per frame,
+    on a square-root scale (quiet speech still shows). A film with no sound gets "none"."""
+    try:
+        p = project.load(d); info = p["info"]
+        fps = info["fps_num"] / info["fps_den"]
+        n = int(p.get("n_frames") or info["duration"] * fps) + 1
+        sr = 2000
+        cmd = [vio.FFMPEG, "-v", "error", "-i", p["video"], "-vn", "-ac", "1", "-ar", str(sr), "-f", "s16le", "-"]
+        r = subprocess.run(cmd, capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        a = np.abs(np.frombuffer(r.stdout, dtype=np.int16).astype(np.int32))
+        if not a.size:
+            PEAKS[d] = "none"; return
+        st = np.unique(np.minimum(np.ceil(np.arange(n) * sr / fps).astype(np.int64), a.size - 1))
+        out = np.zeros(n, np.int32)
+        m = np.maximum.reduceat(a, st)                 # loudest sample from each frame's start to the next's
+        out[:len(m)] = m
+        v = np.sqrt(out / 32768.0)
+        v = np.clip(v / max(1e-6, np.percentile(v, 99.5)), 0, 1)
+        tmp = os.path.join(d, "peaks.bin.tmp")
+        with open(tmp, "wb") as f:
+            f.write((v * 255).astype(np.uint8).tobytes())
+        os.replace(tmp, os.path.join(d, "peaks.bin"))
+        PEAKS.pop(d, None)
+    except Exception as e:
+        log(f"גל הקול לא נוצר: {e}")
+        PEAKS[d] = "none"
 
 
 def frame_jpg(f, w):
@@ -453,6 +500,19 @@ class H(BaseHTTPRequestHandler):
         if u.path == "/api/live_cues":
             since = int(q.get("since", ["0"])[0])
             return self._send(200, {"cues": (LIVE.get("cues") or [])[since:]})
+        if u.path == "/api/peaks":
+            # the sound's loudness per video frame (0-255), for the waveform under the cues; made once per project
+            d = STATE["proj"]
+            if not d:
+                return self._send(404, {"error": "no project"})
+            pk = os.path.join(d, "peaks.bin")
+            if os.path.isfile(pk):
+                with open(pk, "rb") as f:
+                    return self._send(200, f.read(), "application/octet-stream")
+            if d not in PEAKS:
+                PEAKS[d] = "busy"
+                threading.Thread(target=make_peaks, args=(d,), daemon=True).start()
+            return self._send(202, {"state": PEAKS[d]})
         if u.path == "/api/video":
             path = play_path(STATE["proj"]) if STATE["proj"] else None
             if not path or not os.path.exists(path):
@@ -665,9 +725,16 @@ class H(BaseHTTPRequestHandler):
                 QUEUE[:] = [q for q in QUEUE if q["path"] != b.get("path") or q["status"] == "running"]
             elif act == "clear":
                 QUEUE[:] = [q for q in QUEUE if q["status"] in ("waiting", "running")]
+            elif act == "move":                       # up (-1) / down (+1) in the list
+                i = next((k for k, q in enumerate(QUEUE) if q["path"] == b.get("path")), None)
+                j = None if i is None else i + (1 if b.get("by", 1) > 0 else -1)
+                if j is not None and 0 <= j < len(QUEUE):
+                    QUEUE[i], QUEUE[j] = QUEUE[j], QUEUE[i]
             elif act == "start":
+                save_queue()
                 ok = start("queue")
                 return self._send(200, {"ok": ok, "queue": QUEUE, "error": None if ok else "עבודה אחרת רצה"})
+            save_queue()
             return self._send(200, {"ok": True, "queue": QUEUE})
         if u.path == "/api/update/check":
             from . import update

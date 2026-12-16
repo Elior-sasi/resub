@@ -325,7 +325,9 @@ textarea.cue{width:calc(100% - 20px);margin:4px 10px 6px;min-height:84px;backgro
 textarea.cue:focus{border-color:var(--blue);outline:none}
 textarea.lie{display:block;width:100%;min-height:56px;background:#141414;border:2px solid var(--blue);border-radius:3px;padding:6px 8px;resize:vertical;font-size:1.15em;line-height:1.35;color:#fff;unicode-bidi:plaintext;text-align:start}
 .unk{text-decoration:underline wavy #ff8a65;text-underline-offset:3px}.unkrow{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.wpick{display:flex;flex-wrap:wrap;gap:6px;margin:0 10px 8px}.wtok .was{text-decoration:line-through;color:var(--dim)}.rpl{list-style:none;padding:0;margin:0;font-size:1.15em;line-height:2.2}.rpl{min-width:min(560px,80vw)}.rpl li{display:flex;gap:8px;align-items:center;min-height:44px}.rpl li b{min-width:3.5em;text-align:end}.rpl li.warn{color:#ffb4a8;line-height:1.5}.rpl li button{margin-inline-start:auto}.rmt{flex:1}
-.gapblk{position:absolute;height:40px;background:repeating-linear-gradient(135deg,rgba(255,255,255,.05) 0 6px,transparent 6px 12px);border-top:1px dashed #555;pointer-events:none}
+.gapblk{position:absolute;height:7px;background:repeating-linear-gradient(135deg,rgba(255,255,255,.28) 0 4px,transparent 4px 8px);border-radius:2px;pointer-events:none}
+#wave{position:absolute;height:46px;pointer-events:none}
+.wavelane{height:50px}
 .missblk{position:absolute;height:6px;background:#ff9e3d;border-radius:2px;cursor:pointer}.missblk.sp{background:#c58bff}
 .msl li{align-items:center}.msl img{height:44px;max-width:280px;object-fit:contain;background:#000;border-radius:3px}
 .nsl li{display:flex;gap:14px;justify-content:space-between}.nsl{margin:8px 0 0;padding:0 18px;max-height:40vh;overflow:auto;line-height:1.6}.nsl li span[dir=auto]{unicode-bidi:plaintext}
@@ -354,6 +356,13 @@ textarea.lie{display:block;width:100%;min-height:56px;background:#141414;border:
 @media (prefers-reduced-motion:reduce){#busy-live img{transition:none}}
 .lanelab{position:absolute;left:4px;font-size:.8em;color:var(--mut);pointer-events:none}
 .qlist .qm{color:var(--mut);font-size:.9em}
+/* the queue on the main screen: in the run panel while it runs (which film now, what waits), counts on its button */
+#busy-queue{list-style:none;margin:6px 0;padding:0;max-height:22vh;overflow:auto;font-size:.95em}
+#busy-queue li{display:flex;gap:8px;align-items:center;padding:4px 6px;border-radius:8px}
+#busy-queue li .n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;unicode-bidi:plaintext}
+#busy-queue li.running{background:color-mix(in srgb,var(--blue,#4a90e2) 16%,transparent);font-weight:700}
+#busy-queue li .st{font-size:.85em;border:1px solid currentColor;border-radius:6px;padding:0 6px;font-weight:400}
+#busy-queue li.done .st{color:var(--ok,#7ee2a8)}#busy-queue li.error .st{color:var(--bad,#ff7b7b)}#busy-queue li.waiting{color:var(--mut)}
 .qlist .qn{direction:ltr;text-align:right;unicode-bidi:plaintext}
 #w-recent{list-style:none;margin:12px 0 0;padding:0;width:min(640px,100%);text-align:start}
 .range{display:flex;gap:10px;align-items:center}.range input{flex:1;accent-color:var(--blue);min-height:28px}
@@ -571,7 +580,7 @@ html[data-theme=light] #busy-finds{background:var(--card)}html[data-theme=light]
     <div id="busy" role="region" aria-labelledby="busy-h" hidden>
       <h3><span id="busy-h">זיהוי</span><span class="left" id="busy-left"></span><span class="pct" id="busy-pct" aria-hidden="true"></span></h3>
       <p class="stg" id="busy-stg" aria-live="polite"></p>
-      <ol id="busy-steps" aria-label="שלבי הזיהוי" hidden></ol><div id="busy-finds" role="log" aria-live="polite" aria-label="ממצאי הבדיקה העמוקה" hidden></div><p class="cnt" id="busy-cnt"></p><p class="sub" id="busy-sub"></p>
+      <ol id="busy-queue" aria-label="הסרטונים בתור" hidden></ol><ol id="busy-steps" aria-label="שלבי הזיהוי" hidden></ol><div id="busy-finds" role="log" aria-live="polite" aria-label="ממצאי הבדיקה העמוקה" hidden></div><p class="cnt" id="busy-cnt"></p><p class="sub" id="busy-sub"></p>
       <progress id="busy-bar" max="1" aria-labelledby="busy-h"></progress>
       <div class="row"><span id="busy-time"></span><span class="sp"></span><button id="busy-cancel">ביטול</button></div>
     </div>
@@ -775,7 +784,7 @@ async function reload(){const d=await api('/api/project');
   const name=d.project.video.split(/[\\/]/).pop();$('#prog-name').textContent=name;$('#tl-name').textContent=name;$('#workspace').textContent=name;
   $('#dur').textContent=tc(S.n-1);showWelcome(false);
   ['#q-run','#q-export','#q-regions','#q-review'].forEach(s=>$(s).disabled=false);
-  if(first){S.undo=[];S.redo=[];S.sel=null;S.frame=0;setPlayable(d.playable,true);fit()}else setPlayable(d.playable);
+  if(first){S.undo=[];S.redo=[];S.sel=null;S.frame=0;setPlayable(d.playable,true);zoomSec(20);loadPeaks()}else setPlayable(d.playable);
   renderAll();updTime();
   if(!S.cues.length&&first)say('לחץ "זהה כתוביות" (Ctrl+Enter) כדי להתחיל');else say(`${live().length} כתוביות`);
   if(first&&d.resume&&!S.running)setTimeout(run,400)}
@@ -975,34 +984,55 @@ function renderInsp(){const box=$('#ec');box.replaceChildren();$('#insp-name').t
 // ================================================================ timeline
 const pxf=()=>S.zoom;
 function renderTimeline(){const inner=$('#tlinner');inner.replaceChildren();if(!S.proj)return;
-  const W=Math.max(S.n*pxf()+40,$('#tlwrap').clientWidth);inner.style.width=W+'px';inner.style.height='126px';
+  const W=Math.max(S.n*pxf()+40,$('#tlwrap').clientWidth);inner.style.width=W+'px';inner.style.height='194px';
   const ru=el('div',{class:'ruler',style:`width:${W}px`});const step=tickStep();
   for(let f=0;f<S.n;f+=step){ru.append(el('div',{class:'tick',style:`left:${f*pxf()}px`},el('span',{text:tc(f).slice(0,8)})))}
   ru.addEventListener('mousedown',e=>{const r=ru.getBoundingClientRect();const go=ev=>seek((ev.clientX-r.left)/pxf());go(e);
     const mv=ev=>go(ev),up=()=>{removeEventListener('mousemove',mv);removeEventListener('mouseup',up)};addEventListener('mousemove',mv);addEventListener('mouseup',up)});
   inner.append(ru);
-  inner.append(el('div',{class:'lane',style:`top:30px;width:${W}px`}),el('div',{class:'lane',style:`top:78px;width:${W}px`}));
+  inner.append(el('div',{class:'lane',style:`top:30px;width:${W}px`}),el('div',{class:'lane',style:`top:78px;width:${W}px`}),
+    el('div',{class:'lane wavelane',style:`top:126px;width:${W}px`}));
   const wrap=$('#tlwrap'),x0=wrap.scrollLeft-200,x1=wrap.scrollLeft+wrap.clientWidth+200;
-  for(const c of live()){const l=c.a*pxf(),w=Math.max(4,(c.b-c.a+1)*pxf());if(l+w<x0||l>x1)continue;
+  /* the sound under the cues (like Premiere's audio track): a canvas the width of the window, drawn for what is in view */
+  const wv=el('canvas',{id:'wave','aria-hidden':'true',style:`left:${wrap.scrollLeft}px;top:128px`});inner.append(wv);drawWave(wv);
+  const minW=pxf()<0.05?1:4;               /* far out: thin marks, so the spaces between cues still show */
+  for(const c of live()){const l=c.a*pxf(),w=Math.max(minW,(c.b-c.a+1)*pxf());if(l+w<x0||l>x1)continue;
     const top=c.pos==='top'?34:82;
     const b=el('div',{class:'blk cue'+(c.pos==='top'?' top':'')+(c.review&&!c.checked?' rv':'')+(c.checked?' ok':''),'aria-current':S.sel===c.id?'true':'false',
       style:`left:${l}px;width:${w}px;top:${top}px`,tabindex:'-1',title:c.text},el('span',{class:'lbl',text:(c.text||'').replace(/\n/g,' / ')}),el('span',{class:'h l'}),el('span',{class:'h r'}));
     b.addEventListener('mousedown',e=>dragBlock(e,c,b));inner.append(b)}
   if(S.range){const[a,b]=S.range;if(a>0)inner.append(el('div',{class:'rngout',style:`left:0;width:${a*pxf()}px`}),el('div',{class:'rngmk',style:`left:${a*pxf()}px`},el('span',{text:'התחלה'})));
     if(b<S.n-1)inner.append(el('div',{class:'rngout',style:`left:${(b+1)*pxf()}px;width:${(S.n-b-1)*pxf()+40}px`}),el('div',{class:'rngmk',style:`left:${(b+1)*pxf()}px`},el('span',{text:'סוף',style:'right:2px'})))}
-  for(const[g0,g1]of gaps()){const l=g0*pxf(),w=(g1-g0+1)*pxf();if(l+w<x0||l>x1)continue;inner.append(el('div',{class:'gapblk',style:`left:${l}px;width:${w}px;top:78px`,title:'רווח בלי כתוביות'}))}
+  /* long spaces with no subtitle: their own row under the sound - drawn over the cue row they hid the cues when zoomed out */
+  for(const[g0,g1]of gaps()){const l=g0*pxf(),w=(g1-g0+1)*pxf();if(l+w<x0||l>x1)continue;inner.append(el('div',{class:'gapblk',style:`left:${l}px;width:${w}px;top:178px`,title:'רווח בלי כתוביות'}))}
   for(const m of S.missed||[]){const l=m.a*pxf(),w=Math.max(6,(m.b-m.a+1)*pxf());if(l+w<x0||l>x1)continue;
-    const b=el('div',{class:'missblk'+(m.why==='speech'?' sp':''),style:`left:${l}px;width:${w}px;top:120px`,title:(MWHY[m.why]||'')+(m.text?': '+m.text:'')});b.addEventListener('mousedown',e=>{e.stopPropagation();seek(m.a)});inner.append(b)}
+    const b=el('div',{class:'missblk'+(m.why==='speech'?' sp':''),style:`left:${l}px;width:${w}px;top:186px`,title:(MWHY[m.why]||'')+(m.text?': '+m.text:'')});b.addEventListener('mousedown',e=>{e.stopPropagation();seek(m.a)});inner.append(b)}
   inner.append(el('div',{id:'playhead',style:`left:${S.frame*pxf()}px`}));heatSoon()}
+/* the sound: /api/peaks is one byte (0-255) per video frame, made in the background the first time */
+async function loadPeaks(){const d=S.proj;S.peaks=null;for(let i=0;i<120&&S.proj===d;i++){let r;try{r=await fetch('/api/peaks')}catch(e){return}
+    if(r.status===200){S.peaks=new Uint8Array(await r.arrayBuffer());renderTimeline();return}
+    if(r.status!==202)return;const j=await r.json().catch(()=>({}));if(j.state==='none')return;await new Promise(z=>setTimeout(z,3000))}}
+function drawWave(cv){const wrap=$('#tlwrap'),w=wrap.clientWidth,h=46,dpr=window.devicePixelRatio||1;cv.width=Math.round(w*dpr);cv.height=Math.round(h*dpr);cv.style.width=w+'px';cv.style.height=h+'px';
+  const g=cv.getContext('2d');g.scale(dpr,dpr);const P=S.peaks;const col=getComputedStyle(document.documentElement).getPropertyValue('--wave').trim()||'#4fb39a';
+  if(!P){g.fillStyle='rgba(255,255,255,.35)';g.font='12px sans-serif';g.textAlign='center';g.fillText(S.proj?'מכין את גל הקול...':'',w/2,h/2+4);return}
+  g.fillStyle=col;const sl=wrap.scrollLeft,z=pxf(),mid=h/2;
+  for(let x=0;x<w;x++){const f0=Math.floor((sl+x)/z),f1=Math.max(f0+1,Math.floor((sl+x+1)/z));if(f0>=P.length)break;let m=0;for(let f=f0;f<f1&&f<P.length;f++)if(P[f]>m)m=P[f];
+    const a=Math.max(0.5,m/255*(h/2-2));g.fillRect(x,mid-a,1,a*2)}}
 function tickStep(){const want=110/pxf();const opts=[1,2,5,10,S.fps,2*S.fps,5*S.fps,10*S.fps,30*S.fps,60*S.fps,120*S.fps,300*S.fps,600*S.fps,1800*S.fps];return Math.round(opts.find(o=>o>=want)||opts[opts.length-1])}
+/* snapping (S turns it on/off): an edge near the next cue's edge or the playhead (8 px) goes onto it, like Premiere */
+function snapTo(f,cands){let best=null;for(const g of cands){if(Math.abs(g-f)*pxf()<=8&&(best===null||Math.abs(g-f)<Math.abs(best-f)))best=g}return best===null?f:best}
 function dragBlock(e,c,b){e.preventDefault();e.stopPropagation();select(c.id,false);const mode=e.target.classList.contains('l')?'l':e.target.classList.contains('r')?'r':'m';
-  const x=e.clientX,a0=c.a,b0=c.b;let moved=false;beginEdit();
-  const mv=ev=>{const d=Math.round((ev.clientX-x)/pxf());if(!d&&!moved)return;moved=true;
-    if(mode==='l')c.a=clamp(a0+d,0,c.b);else if(mode==='r')c.b=clamp(b0+d,c.a,S.n-1);else{const L=b0-a0;c.a=clamp(a0+d,0,S.n-1-L);c.b=c.a+L}
+  const x=e.clientX,a0=c.a,b0=c.b,ph=S.frame;let moved=false;beginEdit();S.dragging=true;
+  const others=live().filter(o=>o!==c&&o.pos===c.pos),starts=others.map(o=>o.b+1).concat(others.map(o=>o.a),[ph]),ends=others.map(o=>o.a-1).concat(others.map(o=>o.b),[ph-1]);
+  const mv=ev=>{const d=Math.round((ev.clientX-x)/pxf());if(!d&&!moved)return;moved=true;const sn=S.snap!==false&&!ev.altKey;
+    if(mode==='l')c.a=clamp(sn?snapTo(a0+d,starts):a0+d,0,c.b);else if(mode==='r')c.b=clamp(sn?snapTo(b0+d,ends):b0+d,c.a,S.n-1);
+    else{const L=b0-a0;let a=a0+d;if(sn){const sa=snapTo(a,starts),sb=snapTo(a+L,ends)-L;a=Math.abs(sa-a)<=Math.abs(sb-a)||sb===a?sa:sb}c.a=clamp(a,0,S.n-1-L);c.b=c.a+L}
     fix(c);b.style.left=c.a*pxf()+'px';b.style.width=Math.max(4,(c.b-c.a+1)*pxf())+'px';if(mode!=='r')seek(c.a,true);else seek(c.b,true)};
-  const up=()=>{removeEventListener('mousemove',mv);removeEventListener('mouseup',up);if(moved){sortCues();endEdit();renderAll()}else{S.editBase=null;seek(c.a)}};
+  const up=()=>{S.dragging=false;removeEventListener('mousemove',mv);removeEventListener('mouseup',up);if(moved){sortCues();endEdit();renderAll()}else{S.editBase=null;seek(c.a)}};
   addEventListener('mousemove',mv);addEventListener('mouseup',up)}
 function zoomTo(z){const wrap=$('#tlwrap');S.zoom=clamp(z,0.002,40);renderTimeline();wrap.scrollLeft=S.frame*pxf()-wrap.clientWidth/2}
+/* about `sec` seconds across the window - where cues are wide enough to drag and trim (\ shows the whole film) */
+function zoomSec(sec){S.zoom=clamp(($('#tlwrap').clientWidth-40)/Math.max(1,sec*S.fps),0.002,40);renderTimeline();$('#tlwrap').scrollLeft=Math.max(0,S.frame*pxf()-$('#tlwrap').clientWidth/3)}
 function fit(){S.zoom=clamp(($('#tlwrap').clientWidth-40)/Math.max(1,S.n),0.002,40);renderTimeline();$('#tlwrap').scrollLeft=0}
 let tlRaf=0;$('#tlwrap').addEventListener('scroll',()=>{if(!tlRaf)tlRaf=requestAnimationFrame(()=>{tlRaf=0;renderTimeline()})});
 $('#tlwrap').addEventListener('wheel',e=>{if(e.ctrlKey||e.altKey){e.preventDefault();zoomTo(S.zoom*(e.deltaY<0?1.25:0.8))}else if(!e.shiftKey&&Math.abs(e.deltaY)>Math.abs(e.deltaX)){e.preventDefault();$('#tlwrap').scrollLeft+=e.deltaY}},{passive:false});
@@ -1010,7 +1040,9 @@ $('#tlwrap').addEventListener('wheel',e=>{if(e.ctrlKey||e.altKey){e.preventDefau
 // ================================================================ player
 function seek(f,quiet){stopShuttle();f=clamp(Math.round(f),0,S.n-1);S.frame=f;if(S.playable&&vid.src){vid.currentTime=(f+0.5)/S.fps}else showStill(quiet?120:40);updTime();follow()}
 let stillT=null;function showStill(d=40){clearTimeout(stillT);stillT=setTimeout(()=>{if(!S.proj||S.playable)return;still.src=`/api/frame?f=${S.frame}&w=${Math.min(1600,$('#frame').clientWidth*devicePixelRatio|0)}`;still.alt='פריים '+tc(S.frame)},d)}
-function follow(){const wrap=$('#tlwrap'),x=S.frame*pxf();if(x<wrap.scrollLeft+10||x>wrap.scrollLeft+wrap.clientWidth-30)wrap.scrollLeft=x-wrap.clientWidth/3}
+function follow(){const wrap=$('#tlwrap'),x=S.frame*pxf();
+  if(S.playable&&!vid.paused&&!S.dragging){const t=x-wrap.clientWidth/3;if(t>wrap.scrollLeft||x<wrap.scrollLeft)wrap.scrollLeft=Math.max(0,t);return}
+  if(x<wrap.scrollLeft+10||x>wrap.scrollLeft+wrap.clientWidth-30)wrap.scrollLeft=x-wrap.clientWidth/3}
 function at(f,pos){return live().find(c=>c.pos===pos&&f>=c.a&&f<=c.b)}
 function styleSub(e,c){e.textContent='';e.style.fontSize='';e.style.lineHeight='';if(!c)return;e.textContent=c.text||'';if(e.closest('#ocrbar')&&(c.text||'').split('\n').length>2){e.style.fontSize='.95em';e.style.lineHeight='1.12'}e.style.fontStyle=c.italic?'italic':'normal';e.style.color=c.color&&!isWhite(c.color)?c.color:(e.closest('#ocrbar')?'':'#fff')}
 function updSubs(){styleSub($('#subs'),at(S.frame,'bottom'));styleSub($('#subs-top'),at(S.frame,'top'))}
@@ -1042,6 +1074,9 @@ async function setRange(which){if(!S.proj)return;let r=S.range?[...S.range]:[0,S
 function nextId(){return S.cues.reduce((m,c)=>Math.max(m,c.id),0)+1}
 function split(){const c=S.sel!=null&&cue(S.sel);if(!c)return say('לא נבחרה כתובית');if(S.frame<=c.a||S.frame>c.b)return say('הסמן צריך להיות בתוך הכתובית',true);
   oneShot(()=>{const n=Object.assign(JSON.parse(JSON.stringify(c)),{id:nextId(),a:S.frame,checked:false});c.b=S.frame-1;fix(c);fix(n);S.cues.push(n);sortCues();S.sel=n.id});renderAll();say('פוצלה')}
+/* C: cut the cue under the playhead in two there (the selected one, or the bottom / top cue showing now) */
+function razor(){const s0=S.sel!=null&&cue(S.sel);const c=s0&&S.frame>s0.a&&S.frame<=s0.b?s0:[at(S.frame,'bottom'),at(S.frame,'top')].find(x=>x&&S.frame>x.a);
+  if(!c)return say('אין כתובית לחתוך במקום של הסמן',true);S.sel=c.id;split()}
 function mergeNext(){const c=S.sel!=null&&cue(S.sel);if(!c)return;const L=live().filter(x=>x.pos===c.pos);const i=L.indexOf(c),n=L[i+1];if(!n)return say('אין כתובית אחריה');
   oneShot(()=>{c.b=Math.max(c.b,n.b);if((n.text||'').trim()&&n.text.trim()!==(c.text||'').trim())c.text=(c.text||'')+'\n'+n.text;fix(c);n.deleted=true});renderAll();say('מוזגו')}
 function delSel(){const c=S.sel!=null&&cue(S.sel);if(!c)return;const L=live();const i=L.indexOf(c);oneShot(()=>{c.deleted=true});const nx=L[i+1]||L[i-1];S.sel=nx?nx.id:null;renderAll();say('נמחקה (Ctrl+Z מחזיר)')}
@@ -1095,7 +1130,7 @@ async function poll(){let s;try{s=await api('/api/status?f='+(document.hasFocus(
   const px=s.proxy;$('#pxnote').textContent=px&&px.state==='running'?`מכין את הווידאו לניגון ${Math.round((px.progress||0)*100)}%`:px&&px.state==='error'?'הכנת הווידאו לניגון נכשלה - אפשר לעבור פריים-פריים':'';
   if(px&&px.state==='done'&&S.proj&&!S.playable){const d=await api('/api/project');if(d.playable)setPlayable(true)}
   if(s.proj!==S.proj){if(s.proj)await reload();else if(S.proj)await reload()}
-  if($('#d-queue').open)renderQueue(s.queue);S.queue=s.queue;
+  if($('#d-queue').open)renderQueue(s.queue);S.queue=s.queue;renderQCard(s);
   $('#upd-badge').hidden=!s.update;
   if(was&&!s.running&&s.done_n!==S.lastDone){S.lastDone=s.done_n;
     if(s.error)say('שגיאה: '+s.error,true);else if(s.cancelled)say('בוטל');
@@ -1137,8 +1172,16 @@ function renderQueue(Q){Q=Q||S.queue||[];const ul=$('#qu-list');ul.replaceChildr
   for(const q of Q){ul.append(el('li',{},el('span',{class:'qn',text:q.path.split(/[\\/]/).pop(),title:q.path}),el('span',{class:'qm',text:q.msg||''}),
     el('span',{class:'qst '+q.status,text:ST[q.status]||q.status}),
     q.status==='done'?el('button',{class:'mini',text:'פתח',onclick:async()=>{await api('/api/open',{path:q.path});$('#d-queue').close();await reload()}}):null,
+    q.status==='waiting'?el('button',{class:'mini','aria-label':'הזז למעלה בתור',text:'▲',onclick:async()=>{const r=await api('/api/queue',{act:'move',path:q.path,by:-1});renderQueue(r.queue)}}):null,
+    q.status==='waiting'?el('button',{class:'mini','aria-label':'הזז למטה בתור',text:'▼',onclick:async()=>{const r=await api('/api/queue',{act:'move',path:q.path,by:1});renderQueue(r.queue)}}):null,
     q.status!=='running'?el('button',{class:'mini','aria-label':'הסר מהתור',text:'הסר',onclick:async()=>{const r=await api('/api/queue',{act:'remove',path:q.path});renderQueue(r.queue)}}):null))}
   const w=Q.filter(q=>q.status==='waiting'||q.status==='error').length;$('#qu-sum').textContent=Q.length?`${Q.length} בתור, ${w} ממתינים`:'התור ריק. הוסף קבצים או תיקייה.'}
+function renderQCard(s){const Q=s.queue||[],ST={waiting:'ממתין',running:'רץ עכשיו',done:'הסתיים',error:'שגיאה'};
+  const w=Q.filter(q=>q.status==='waiting'||q.status==='error').length,dn=Q.filter(q=>q.status==='done').length,run=s.running&&s.job==='queue';
+  const btn=$('#q-queue');btn.textContent=run?`תור: ${dn+1} מתוך ${Q.length}`:w?`תור: ${w} ממתינים`:'תור לתיקייה';
+  btn.setAttribute('aria-label',run?`תור עבודה רץ: סרט ${dn+1} מתוך ${Q.length}. פתח את התור`:w?`${w} סרטונים ממתינים בתור. פתח את התור`:'תור עבודה לתיקייה');
+  const ol=$('#busy-queue');ol.hidden=!run;if(!run)return;const key=JSON.stringify(Q.map(q=>[q.path,q.status]));if(key===S.qcKey)return;S.qcKey=key;ol.replaceChildren();
+  for(const q of Q)ol.append(el('li',{class:q.status},el('span',{class:'n',text:q.path.split(/[\\/]/).pop(),title:q.path}),el('span',{class:'st',text:ST[q.status]||q.status})))}
 async function openQueue(){const r=await api('/api/queue',{});S.queue=r.queue;openDlg('#d-queue');renderQueue(r.queue)}
 $('#qu-files').onclick=async()=>{const r=await api('/api/queue',{act:'files'});renderQueue(r.queue)};
 $('#qu-folder').onclick=async()=>{const r=await api('/api/queue',{act:'folder'});renderQueue(r.queue)};
@@ -1178,7 +1221,7 @@ document.addEventListener('click',e=>{if(e.target.matches('[data-close]'))e.targ
 const MENUS=[
  ['קובץ',[['פתח וידאו...','Ctrl+O',openPick],['תור לתיקייה...','Ctrl+Shift+Q',openQueue],['-'],['ייצוא SRT ליד הווידאו','Ctrl+M',()=>exportSrt(false),'p'],['ייצוא SRT בשם...','Ctrl+Shift+M',()=>exportSrt(true),'p'],['ייצוא ASS - נראה כמו המקור','Ctrl+Alt+M',()=>exportSrt(false,'ass'),'p'],['פתח ב-SubKit','Ctrl+Shift+E',openSubKit,'p'],
    ['הצג את הווידאו בתיקייה','',()=>api('/api/reveal',{}),'p'],['-'],['סגור וידאו','Ctrl+W',async()=>{await flush();await api('/api/close',{});await reload()},'p']]],
- ['עריכה',[['בטל','Ctrl+Z',undo],['בצע שוב','Ctrl+Shift+Z',redo],['-'],['כתובית חדשה בסמן','Ctrl+Shift+N',newCue,'p'],['פצל בסמן','Ctrl+K',split,'s'],['מזג עם הבאה','Shift+M',mergeNext,'s'],['מחק כתובית','Delete',delSel,'s'],['נטוי','Ctrl+I',toggleItalic,'s'],
+ ['עריכה',[['בטל','Ctrl+Z',undo],['בצע שוב','Ctrl+Shift+Z',redo],['-'],['כתובית חדשה בסמן','Ctrl+Shift+N',newCue,'p'],['פצל בסמן','C / Ctrl+K',razor],['הצמדה בציר הזמן','S',()=>{S.snap=S.snap===false;say(S.snap?'הצמדה פועלת':'הצמדה כבויה')}],['מזג עם הבאה','Shift+M',mergeNext,'s'],['מחק כתובית','Delete',delSel,'s'],['נטוי','Ctrl+I',toggleItalic,'s'],
    ['-'],['בדיקת תזמון...','Ctrl+Shift+T',openTiming,'p'],['הרווח / החשוד הבא','G',()=>jumpGap(1),'p'],['הרווח / החשוד הקודם','Shift+G',()=>jumpGap(-1),'p'],['אולי פוספס טקסט...','',()=>openMissed('text'),'p'],['סמן כנבדקה ועבור לבאה','Enter',markNext,'p'],['מצב בדיקה - מה שסומן לבדיקה','Ctrl+B',()=>openReview(),'p'],['מצב בדיקה - כל הכתוביות','Ctrl+Shift+B',()=>openReview(true),'p'],['-'],['העדפות...','Ctrl+,',openSettings]]],
  ['זיהוי',[['זהה כתוביות','Ctrl+Enter',run,'p'],['קרא שוב את הכתובית','Ctrl+R',()=>S.sel!=null&&reocr([S.sel]),'s'],['קרא שוב את כל מה שלבדיקה','',()=>reocr(live().filter(c=>c.review&&!c.checked).map(c=>c.id)),'p'],['Claude: בדוק את כל מה שלבדיקה','',()=>askClaude(live().filter(c=>c.review&&!c.checked).map(c=>c.id)),'p'],['Claude: עבור על כל הסרט','',()=>askClaude(live().map(c=>c.id)),'p'],
    ['-'],['סמן התחלה לחיתוך','I',()=>setRange('in'),'p'],['סמן סוף לחיתוך','O',()=>setRange('out'),'p'],['נקה את החיתוך','Ctrl+Shift+X',()=>setRange('clear'),'p'],['-'],['אזורי הכתוביות','R',()=>regEdit(!S.regEdit),'p'],['-'],['דוח זיהוי','Ctrl+Shift+R',openReport,'p'],['מה הוסר - לא כתוביות','',openRemoved,'p']]],
@@ -1201,7 +1244,7 @@ document.addEventListener('click',()=>closeMenu(true));
 // ================================================================ keys (Premiere-style, by physical key so a Hebrew layout works)
 const KEYS=[['רווח','נגן / עצור'],['J / K / L','אחורה / עצור / קדימה (לחיצה חוזרת מאיצה)'],['← / →','פריים אחורה / קדימה'],['Shift+← / →','5 פריימים'],['↑ / ↓','כתובית קודמת / הבאה'],
  ['I / O','סמן התחלה / סוף לחיתוך - הזיהוי ירוץ רק ביניהם'],['Ctrl+Shift+X','נקה את החיתוך'],['Q / W','תחילת / סוף הכתובית הנבחרת בסמן'],['Enter','סמן כנבדקה ועבור לבאה שלבדיקה'],['F2 או לחיצה כפולה ברשימה','עריכת הטקסט ישירות ברשימה (Enter שומר, Esc מבטל)'],['Tab','עריכה בחלונית המאפיינים'],['Shift+Delete','לא כתובית - להסיר אותה ואת הדומות לה'],['Ctrl+Shift+E','פתח ב-SubKit'],['Ctrl+Shift+T','בדיקת תזמון'],['G / Shift+G','הרווח או החשוד הבא / הקודם'],['Ctrl+Shift+R','דוח זיהוי'],['Ctrl+Enter בתוך הטקסט','סיום עריכה ומעבר לבאה'],['Esc','יציאה מהטקסט'],
- ['Ctrl+K','פיצול בסמן'],['Shift+M','מיזוג עם הבאה'],['Delete','מחיקה'],['Ctrl+I','נטוי'],['Ctrl+Shift+N','כתובית חדשה בסמן'],['Ctrl+R','קריאה חוזרת'],
+ ['C / Ctrl+K','חיתוך הכתובית בסמן'],['S','הצמדה בגרירה (Alt בזמן גרירה - בלי)'],['Shift+M','מיזוג עם הבאה'],['Delete','מחיקה'],['Ctrl+I','נטוי'],['Ctrl+Shift+N','כתובית חדשה בסמן'],['Ctrl+R','קריאה חוזרת'],
  ['Shift+L','לולאה על הכתובית'],['= / - / \\','זום פנימה / החוצה / התאמה'],['R','אזורי הכתוביות'],['Ctrl+Z / Ctrl+Shift+Z','בטל / בצע שוב'],['Ctrl+Enter','זהה כתוביות'],
  ['Ctrl+Shift+B','מצב בדיקה על כל הכתוביות'],['Ctrl+B','מצב בדיקה: Enter נכון, F2 תקן, Delete לא כתובית, PageDown דלג, PageUp הקודמת'],['Ctrl+M','ייצוא SRT'],['Ctrl+Alt+M','ייצוא ASS בסגנון של הכתוביות המקוריות'],['Ctrl+O','פתח וידאו'],['Ctrl+Shift+Q','תור לתיקייה'],['Ctrl+,','העדפות'],['F1','המסך הזה']];
 $('#keys').append(...KEYS.map(([k,v])=>el('tr',{},el('td',{text:k}),el('td',{text:v}))));
@@ -1243,6 +1286,8 @@ document.addEventListener('keydown',e=>{const t=e.target;const typing=t&&(t.tagN
    case'Tab':if(S.sel!=null&&$('#i-text')){e.preventDefault();$('#i-text').focus()}return;
    case'Delete':case'Backspace':e.preventDefault();return e.shiftKey?notSub():delSel();
    case'KeyM':if(Sh){e.preventDefault();return mergeNext()}return;
+   case'KeyC':e.preventDefault();return razor();
+   case'KeyS':e.preventDefault();S.snap=S.snap===false;return say(S.snap?'הצמדה פועלת':'הצמדה כבויה');
    case'Equal':case'NumpadAdd':e.preventDefault();return zoomTo(S.zoom*1.5);
    case'Minus':case'NumpadSubtract':e.preventDefault();return zoomTo(S.zoom/1.5);
    case'Backslash':e.preventDefault();return fit();
