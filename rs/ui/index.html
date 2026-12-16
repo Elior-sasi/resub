@@ -878,16 +878,16 @@ function tmFix(){const minS=+$('#tm-min').value||0.7,gap=+$('#tm-gap').value||2;
 function tmMark(){const ids=new Set([...S.tm.short,...S.tm.touch].map(c=>c.id));S.tmIds=ids;$('#d-tm').close();setFilter('tm');say(`${ids.size} כתוביות ברשימה - תזמון לבדיקה`)}
 
 // ---- the end report: what was found, what was taken out (and can come back)
-const WHY={graphic:'שלט / מסך / קרדיט',plate:'לוחית / מספר',lang:'שפה אחרת',sign:'מילה על שלט / לוגו',junk:'זבל מהתמונה'};
+const WHY={graphic:'שלט / מסך / קרדיט',plate:'לוחית / מספר',lang:'שפה אחרת',sign:'מילה על שלט / לוגו',junk:'זבל מהתמונה',inner:'חלק מכתובית אחרת'};
 function openReport(){if(!S.proj)return;const L=live();const rv=L.filter(c=>c.review&&!c.checked).length,unk=L.filter(c=>(S.unk[c.id]||[]).length).length,
   filt=L.filter(c=>c.filtered).length,rm=S.removed.length,tm=tmFind(0.7,2);
   const ul=$('#rp-rows');ul.replaceChildren();
-  const row=(n,label,btn,fn)=>ul.append(el('li',{},el('b',{text:fmt(n)}),el('span',{text:' '+label}),n&&btn?el('button',{class:'qbtn',text:btn,onclick:()=>{$('#d-report').close();fn()}}):el('span')));
+  const opt=(n,...a)=>n&&row(n,...a);const row=(n,label,btn,fn)=>ul.append(el('li',{},el('b',{text:fmt(n)}),el('span',{text:' '+label}),n&&btn?el('button',{class:'qbtn',text:btn,onclick:()=>{$('#d-report').close();fn()}}):el('span')));
   if(S.claudeErr)ul.append(el('li',{class:'warn',role:'alert'},el('b',{text:'!'}),el('span',{text:' Claude לא בדק: '+S.claudeErr})));
   row(L.length,'כתוביות',null);row(rv,'לבדיקה (הקריאות לא הסכימו)','מצב בדיקה',()=>openReview());
   row(unk,'עם מילה שלא במילון','הצג',()=>setFilter('unk'));row(filt,'שהוצאה מהן שורה (שפה אחרת / בלי מילים)','הצג',()=>setFilter('filt'));
   row(L.filter(c=>c.claude_fix).length,'ש-Claude תיקן','הצג',()=>setFilter('cfix'));row(L.filter(c=>c.claude_diff&&c.review&&!c.checked).length,'ש-Claude קרא אחרת - לבדיקה','הצג',()=>{setFilter('rv');S.sel=null;markNext()});
-  row(L.filter(c=>c.deep==='add').length,'שהבדיקה העמוקה הוסיפה (הסריקה פספסה)','מצב בדיקה',()=>openReview());row(L.filter(c=>c.deep==='time').length,'שהבדיקה העמוקה האריכה','מצב בדיקה',()=>openReview());row(tm.short.length+tm.touch.length,'עם תזמון לבדיקה','בדיקת תזמון',openTiming);row(rm,'שהוסרו - לא כתוביות','הצג',openRemoved);
+  opt(L.filter(c=>c.claude_scene&&!c.checked).length,'ש-Claude חושב שהן לא כתוביות (שלט / לוגו / קרדיט)','מצב בדיקה',()=>openReview());opt(L.filter(c=>c.odd_colour&&!c.checked).length,'בצבע אחר מרוב הכתוביות','מצב בדיקה',()=>openReview());opt(L.filter(c=>c.deep==='add').length,'שהבדיקה העמוקה הוסיפה (הסריקה פספסה)','מצב בדיקה',()=>openReview());opt(L.filter(c=>c.deep==='time').length,'שהבדיקה העמוקה האריכה','מצב בדיקה',()=>openReview());row(tm.short.length+tm.touch.length,'עם תזמון לבדיקה','בדיקת תזמון',openTiming);row(rm,'שהוסרו - לא כתוביות','הצג',openRemoved);
   {const mt=(S.missed||[]).filter(m=>m.why!=='speech').length,ms=(S.missed||[]).filter(m=>m.why==='speech').length;
    row(mt,'מקומות שאולי פוספס בהם טקסט (בדיקה עמוקה)','הצג',()=>openMissed('text'));row(ms,'מקומות עם דיבור בלי כתובית','הצג',()=>openMissed('speech'))}
   openDlg('#d-report')}
@@ -1338,7 +1338,7 @@ function rvLeft(){return live().filter(c=>c.review&&!c.checked)}
 function openReview(all){if(!S.proj)return;all=all===true;const L=(all?live().slice():rvLeft()).sort((a,b)=>a.a-b.a);if(vid&&!vid.paused)vid.pause();
   S.rv={ids:L.map(c=>c.id),i:0,ok:0,del:0,fixed:new Set(),edit:false,all};$('#rv-h').textContent=all?'בדיקה - כל הכתוביות':'בדיקה';const d=$('#d-rv');if(!d.open){closeMenu(true);d.showModal()}renderRv()}
 function rvCue(){const R=S.rv;while(R.i<R.ids.length){const c=cue(R.ids[R.i]);if(c&&!c.deleted&&(R.all||!c.checked))return c;R.i++}return null}
-function rvWhy(c){if(c.deep==='add'&&c.review&&!c.checked)return'הסריקה פספסה אותה - הבדיקה העמוקה הוסיפה';if(c.deep==='time'&&c.review&&!c.checked)return'הטקסט נשאר על המסך אחרי הסוף - הבדיקה העמוקה האריכה';if(!(c.review&&!c.checked))return c.checked?'נבדקה כבר':`הקריאות הסכימו (${Math.round((c.conf||0)*100)}%)`;if(c.claude_diff)return'Claude קרא אחרת ממה שהמנועים קראו';if(c.filtered)return'הוצאה ממנה שורה (שפה אחרת / בלי מילים)';
+function rvWhy(c){if(c.claude_scene&&c.review&&!c.checked)return'Claude חושב שזה לא כתובית - שלט, לוגו, חולצה או קרדיט';if(c.odd_colour&&c.review&&!c.checked)return'בצבע אחר מרוב הכתוביות - אולי לוגו או שלט';if(c.deep==='add'&&c.review&&!c.checked)return'הסריקה פספסה אותה - הבדיקה העמוקה הוסיפה';if(c.deep==='time'&&c.review&&!c.checked)return'הטקסט נשאר על המסך אחרי הסוף - הבדיקה העמוקה האריכה';if(!(c.review&&!c.checked))return c.checked?'נבדקה כבר':`הקריאות הסכימו (${Math.round((c.conf||0)*100)}%)`;if(c.claude_diff)return'Claude קרא אחרת ממה שהמנועים קראו';if(c.filtered)return'הוצאה ממנה שורה (שפה אחרת / בלי מילים)';
   if((S.unk[c.id]||[]).length)return'הקריאות לא הסכימו, ויש מילה שלא במילון';return`הקריאות לא הסכימו (הסכמה ${Math.round((c.conf||0)*100)}%)`}
 function rvAlts(c){const cur=toks(c.text||'');const at={};
   for(const k of c.cands||[]){if(!k.text||k.text===c.text)continue;const B=toks(k.text);

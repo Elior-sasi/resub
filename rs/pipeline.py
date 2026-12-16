@@ -574,6 +574,7 @@ def run(d, s, log=print, prog=_noop, stage=_noop, live=None):
             c_["start"], c_["end"] = tm_(c_["a"], c_["b"])
         for m_ in missed_spans:
             m_["start"], m_["end"] = tm_(m_["a"], m_["b"])
+    tidy(cues, removed, log)
     claude_err = None
     if s.get("claude") and s.get("claude_key"):
         stage("Claude בודק" + (" את כל הכתוביות" if s.get("claude_all") else " את מה שסומן לבדיקה"), 0.98, 1.0)
@@ -597,6 +598,39 @@ def run(d, s, log=print, prog=_noop, stage=_noop, live=None):
     log(f"{len(cues)} כתוביות" + (f", {rv} מסומנות לבדיקה" if rv else "") + f" ({round(time.time() - t0)} שניות)")
     prog(1.0)
     return data
+
+
+def tidy(cues, removed, log=print):
+    """Last sorting before Claude:
+    - a cue lying inside another (same place on screen, its frames within the other's) whose words are all in
+      the other is a piece of it ("You're gonna wake" inside "You're gonna wake up my brain!" at 01:12:52, a
+      reading of half the picture, left over when the deep check lengthened the whole cue): out, into 'removed';
+    - a cue in another colour than most of the film's subtitles (the gold of a company logo at the end) is
+      marked for review ('odd_colour') - only marked, coloured lines can be real subtitles (songs, signs read out)."""
+    live = [c for c in cues if not c.get("deleted")]
+    gone = set()
+    for c in live:
+        kc = vote.key(c["text"])
+        if not kc:
+            continue
+        for o in live:
+            if o is c or id(o) in gone or o.get("pos", "bottom") != c.get("pos", "bottom"):
+                continue
+            ko = vote.key(o["text"])
+            if (o["a"] - 1 <= c["a"] and c["b"] <= o["b"] + 1 and len(ko) > len(kc) and kc in ko):
+                gone.add(id(c)); break
+    if gone:
+        removed += [_gone(c, "inner") for c in live if id(c) in gone]
+        cues[:] = [c for c in cues if id(c) not in gone]
+        log(f"{len(gone)} כתוביות שהן חלק מכתובית אחרת הוסרו")
+    main = _main_colour(cues)
+    n = 0
+    if main:
+        for c in cues:
+            if c.get("color") and not style.near(c["color"], main) and not c.get("deleted"):
+                c["review"] = True; c["odd_colour"] = True; n += 1
+    if n:
+        log(f"{n} כתוביות בצבע אחר מרוב הכתוביות סומנו לבדיקה")
 
 
 def apply_deep(cues, spans, min_frames=6, main_colour=None):

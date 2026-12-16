@@ -167,6 +167,18 @@ for _t, _c, _want in (("PEAVEY", "#b0a0e0", True), ("PEAVEY", "#ffffff", True), 
 # a film with yellow subtitles: a yellow shout stays
 if pipeline._sign({"text": "NO WAY", "color": "#f0e040"}, "#f2e244"):
     bad.append("_sign took a yellow subtitle in a yellow-subtitle film")
+# tidy: a piece of a cue lying inside it goes; a cue in another colour is marked
+_cs = [{"id": 1, "a": 100, "b": 150, "pos": "bottom", "text": "You're gonna wake up my brain!", "color": "#ffffff"},
+       {"id": 2, "a": 106, "b": 114, "pos": "bottom", "text": "You're gonna wake", "color": "#ffffff"},
+       {"id": 3, "a": 200, "b": 260, "pos": "bottom", "text": "Hello there.", "color": "#ffffff"},
+       {"id": 4, "a": 300, "b": 340, "pos": "bottom", "text": "Goodbye.", "color": "#fefefe"},
+       {"id": 5, "a": 900, "b": 990, "pos": "bottom", "text": "An Evanstone Films\nPRODUCTION", "color": "#e0b040"}]
+_rm = []
+pipeline.tidy(_cs, _rm, log=lambda *a: None)
+if [c["id"] for c in _cs] != [1, 3, 4, 5] or [r["why"] for r in _rm] != ["inner"]:
+    bad.append(f"tidy kept/removed the wrong cues: {[c['id'] for c in _cs]} {_rm}")
+if not _cs[-1].get("odd_colour") or any(c.get("odd_colour") for c in _cs[:-1]):
+    bad.append("tidy: the gold logo cue should be (and only it) marked odd_colour")
 # English as subtitles write it
 for _a, _b in (("You re late", "You're late"), ("I don t know", "I don't know"), ("Il ask you", "I'll ask you"),
                ("-l heard.", "- I heard."), ("I feel ill", "I feel ill"), ("What s up?", "What's up?")):

@@ -56,7 +56,10 @@ def _prompt(c, before, after, lang):
         "write the word that was meant.\n"
         f"OCR engines read:\n{cands or '- (nothing)'}\n"
         f"Neighbouring subtitles, for context only:\n{ctx}\n"
-        'Answer with JSON only: {"text": "<the subtitle>", "sure": true or false}')
+        "Also say what the text is: \"subtitle\" if it is a burned-in subtitle (dialogue or a translation added over "
+        "the picture), \"scene\" if it is part of the filmed scene or the film's own graphics - a sign, a logo, "
+        "a T-shirt print, a screen, an opening or closing credit.\n"
+        'Answer with JSON only: {"text": "<the text>", "sure": true or false, "kind": "subtitle" or "scene"}')
 
 
 def ask(key, img_path, c, before, after, lang, model=MODEL):
@@ -74,7 +77,8 @@ def ask(key, img_path, c, before, after, lang, model=MODEL):
         j = json.loads(m.group(0))
     except json.JSONDecodeError:
         return None
-    return {"text": str(j.get("text") or "").strip(), "sure": bool(j.get("sure"))}
+    return {"text": str(j.get("text") or "").strip(), "sure": bool(j.get("sure")),
+            "scene": str(j.get("kind") or "").lower().startswith("scene")}
 
 
 def check(d, cues, s, log=print, prog=None, only=None):
@@ -114,6 +118,9 @@ def check(d, cues, s, log=print, prog=None, only=None):
                 prog(done[0] / len(todo))
             if not r or not vote.key(r["text"]):
                 return
+            if r.get("scene"):
+                # Claude sees a sign / logo / shirt / credit, not a subtitle: marked for review, never removed alone
+                c["review"] = True; c["claude_scene"] = True
             t = vote.punct(vote.clean(r["text"]), [], [])    # the same clean-up as the OCR readings ("caf,?" -> "café?")
             ocr = [k["text"] for k in (c.get("cands") or []) if k.get("engine") != "claude"]
             close = max([vote.sim(t, o) for o in ocr] or [0])
@@ -134,7 +141,7 @@ def check(d, cues, s, log=print, prog=None, only=None):
             if t != c["text"]:
                 changed[0] += 1
             c["text"] = t
-            if r["sure"] and close >= 0.7:
+            if r["sure"] and close >= 0.7 and not c.get("claude_scene") and not c.get("odd_colour"):
                 c["review"] = False
                 c["conf"] = max(c.get("conf", 0), 0.9)
             c["claude"] = True
