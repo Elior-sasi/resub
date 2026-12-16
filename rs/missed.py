@@ -100,25 +100,35 @@ def speech(video, n, fps, lo=0, hi=None):
     return [(max(a, lo), min(b, hi)) for a, b in out if b >= lo and a <= hi]
 
 
-def _probe(video, W, H, fps, frames, band, text_at, want):
-    """Walk the frames in the order given while the band still shows `want` (sim >= 0.7); the last such frame."""
+def _probe(video, info, frames, band, text_at, want):
+    """Walk the frames in the order given (consecutive, going up or down) while the band still shows `want`
+    (sim >= 0.7); the last such frame. Reads by seeking near them (vio.run_from) - frames_at decoded the film
+    from its start for every probe: the deep check of a feature film sat at 14,300 of 14,315 for over an hour."""
     if not frames:
         return None
     r, y0, y1 = band
-    pics = dict(vio.frames_at(video, W, H, [(f, f) for f in sorted(frames)], fps=fps))
-    last = None
-    for f in frames:
-        fr = pics.get(f)
-        if fr is None:
-            break
+    up = len(frames) < 2 or frames[1] > frames[0]
+    lo, hi = min(frames), max(frames)
+
+    def ok(fr):
         t, _ = text_at(fr, r, y0, y1)
-        if not t or vote.sim(vote.key(t), vote.key(want)) < 0.7:
-            break
-        last = f
+        return bool(t) and vote.sim(vote.key(t), vote.key(want)) >= 0.7
+    last = None
+    if up:
+        for f, fr in vio.run_from(video, lo, hi - lo + 1, info):
+            if not ok(fr):
+                break
+            last = f
+    else:                                        # going back: read the stretch, then check from its end
+        pics = list(vio.run_from(video, lo, hi - lo + 1, info))
+        for f, fr in reversed(pics):
+            if not ok(fr):
+                break
+            last = f
     return last
 
 
-def settle(spans, cues, video, W, H, fps, n, bands, text_at, log=print):
+def settle(spans, cues, video, W, H, fps, n, bands, text_at, log=print, info=None):
     """What the deep check found in the gaps, sorted out against the cues:
     - the same text past a cue's edge: read on frame by frame; under 3 frames more - nothing to fix (fades);
       more - the cue ends too early (or starts too late): 'time', with fix_a/fix_b,
@@ -129,6 +139,9 @@ def settle(spans, cues, video, W, H, fps, n, bands, text_at, log=print):
     step = max(1, int(round(fps / 4)))
     live = sorted([c for c in cues if not c.get("deleted")], key=lambda c: c["a"])
     out = []
+    ng = sum(1 for s in spans if s["why"] == "gap")
+    if ng:
+        log(f"בדיקה עמוקה: בודק {ng} מקומות פריים אחרי פריים")
     for s in spans:
         if s["why"] != "gap":
             out.append(s); continue
@@ -142,10 +155,10 @@ def settle(spans, cues, video, W, H, fps, n, bands, text_at, log=print):
         if c is not None:
             fa, fb = c["a"], c["b"]
             if s["b"] > c["b"]:
-                e = _probe(video, W, H, fps, list(range(s["b"] + 1, min(nxt - 2, s["b"] + far) + 1)), band, text_at, s["text"])
+                e = _probe(video, info, list(range(s["b"] + 1, min(nxt - 2, s["b"] + far) + 1)), band, text_at, s["text"])
                 fb = min(nxt - 2, e if e is not None else s["b"])
             if s["a"] < c["a"]:
-                e = _probe(video, W, H, fps, list(range(s["a"] - 1, max(prv + 2, s["a"] - far) - 1, -1)), band, text_at, s["text"])
+                e = _probe(video, info, list(range(s["a"] - 1, max(prv + 2, s["a"] - far) - 1, -1)), band, text_at, s["text"])
                 fa = max(prv + 2, e if e is not None else s["a"])
             if c["a"] - fa < 3 and fb - c["b"] < 3:
                 continue                         # a frame or two at the edge (the samples fell there): nothing to fix
@@ -153,8 +166,8 @@ def settle(spans, cues, video, W, H, fps, n, bands, text_at, log=print):
         else:
             if band is None:
                 out.append(s); continue
-            e1 = _probe(video, W, H, fps, list(range(s["a"] - 1, max(prv + 2, s["a"] - far) - 1, -1)), band, text_at, s["text"])
-            e2 = _probe(video, W, H, fps, list(range(s["b"] + 1, min(nxt - 2, s["b"] + far) + 1)), band, text_at, s["text"])
+            e1 = _probe(video, info, list(range(s["a"] - 1, max(prv + 2, s["a"] - far) - 1, -1)), band, text_at, s["text"])
+            e2 = _probe(video, info, list(range(s["b"] + 1, min(nxt - 2, s["b"] + far) + 1)), band, text_at, s["text"])
             fa = e1 if e1 is not None else s["a"]
             fb = e2 if e2 is not None else s["b"]
             s.update(why="add", fix_a=fa, fix_b=max(fb, fa + 2))
@@ -239,7 +252,7 @@ def check(video, info, regs, cues, d, eng, strip=None, inks=None, lang="auto", l
             continue
         spans.append({"a": h["f"], "b": h["f"], "text": h["text"], "why": h["why"], "r": h["r"], "pos": h["pos"],
                       "cue": h["cue"], "_crop": h["crop"]})
-    spans = settle(spans, live, video, W, H, fps, n, {r["id"]: (r, y0, y1) for r, y0, y1 in bands}, text_at, log)
+    spans = settle(spans, live, video, W, H, fps, n, {r["id"]: (r, y0, y1) for r, y0, y1 in bands}, text_at, log, info=dict(info, width=W, height=H, fps=fps))
     # the sound: someone speaks and no cue, no text found either
     taken = np.zeros(n, bool)
     for s in spans:

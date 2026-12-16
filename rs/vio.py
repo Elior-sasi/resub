@@ -118,6 +118,31 @@ def grab(path, f, info):
     return np.frombuffer(r.stdout[:w * h * 3], np.uint8).reshape(h, w, 3).copy()
 
 
+def run_from(path, f, n, info):
+    """Frames f, f+1, ... f+n-1 in order, as (frame, picture): a seek to just before f (fast - from the
+    keyframe before it, like grab) and then plain decoding. The caller may stop early (the decoder is closed).
+    For a few frames somewhere in the film - frames_at decodes from the start of the film every time."""
+    w, h, fps = info["width"], info["height"], info["fps"]
+    t = max(0.0, (f - 0.3) / fps)
+    cmd = [FFMPEG, "-v", "error", "-ss", f"{t:.6f}", "-i", path, "-map", "0:v:0", "-fps_mode", "passthrough",
+           "-frames:v", str(int(n)), "-f", "rawvideo", "-pix_fmt", "bgr24", "-"]
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=w * h * 3 * 4, **NOWIN)
+    sz = w * h * 3
+    try:
+        for k in range(int(n)):
+            buf = p.stdout.read(sz)
+            if len(buf) < sz:
+                break
+            yield f + k, np.frombuffer(buf, np.uint8).reshape(h, w, 3)
+    finally:
+        p.stdout.close()
+        try:
+            p.kill()
+        except Exception:
+            pass
+        p.wait()
+
+
 def frame_times(path, fps):
     """Presentation time of every frame (seconds from the start), from the packets - no decoding.
     None when the frame rate is constant (then frame / fps is exact)."""
