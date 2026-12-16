@@ -417,7 +417,7 @@ class H(BaseHTTPRequestHandler):
             out = {k: STATE[k] for k in ("running", "job", "error", "progress", "stage", "cancelled", "done_n")}
             out.update(log=STATE["log"][-80:], elapsed=round(time.time() - STATE["t0"], 1) if STATE["running"] else 0,
                        proxy=px, queue=QUEUE, proj=d, update=UPDATE.get("info", {}).get("newer", False),
-                       live={k: LIVE.get(k) for k in ("phase", "frame", "total", "found", "fps", "v", "done", "n")}
+                       live={k: LIVE.get(k) for k in ("phase", "frame", "total", "found", "fps", "v", "done", "n", "deep_finds", "deep_n")}
                        | {"ncues": len(LIVE.get("cues") or [])})
             return self._send(200, out)
         if u.path == "/api/recent":
