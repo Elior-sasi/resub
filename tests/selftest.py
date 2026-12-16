@@ -197,6 +197,17 @@ _cl.check(_dd, _cc, {"claude_key": "k"}, log=lambda *a: None, only=[1, 2, 3])
 if _cc[0]["text"] != "I love you." or not _cc[0].get("claude_fix") or _cc[1].get("review") or not _cc[2]["review"] \
         or _cc[2]["text"] != "See you.":
     bad.append(f"claude over all: {[(c['text'], c.get('review'), c.get('claude_fix')) for c in _cc]}")
+# a cue marked only for its colour: Claude sure it is a subtitle (and close) clears it; "scene" does not
+_cc2 = [{"id": 4, "text": "Do you have\na high school diploma? -Yes.", "conf": 0.81, "review": True, "odd_colour": True, "img": "x.jpg",
+         "cands": [{"engine": "paddle", "text": "Do you have\na high school diploma? -Yes."}]},
+        {"id": 5, "text": "An Evanstone Films\nPRODUCTION", "conf": 0.95, "review": True, "odd_colour": True, "img": "x.jpg",
+         "cands": [{"engine": "paddle", "text": "An Evanstone Films\nPRODUCTION"}]}]
+_ans2 = {4: {"text": "Do you have\na high school diploma? -Yes.", "sure": True, "scene": False},
+         5: {"text": "An Evanstone Films\nPRODUCTION", "sure": True, "scene": True}}
+_cl.ask = lambda key, img, c, b, a, lang, model=None: _ans2[c["id"]]
+_cl.check(_dd, _cc2, {"claude_key": "k"}, log=lambda *a: None)
+if _cc2[0]["review"] or _cc2[0].get("odd_colour") or not _cc2[1]["review"]:
+    bad.append(f"claude vs odd colour: {[(c['text'][:12], c['review'], c.get('odd_colour'), c.get('claude_scene')) for c in _cc2]}")
 # lines in another script / gibberish next to real words are taken out; names stay
 _c = [{"id": i, "text": t, "conf": 1, "cands": []} for i, t in enumerate(
     ["What do you think? 12790n\n- Never seen anything like it.\n?9n nxsinmisn xinnn", "Yehoshua Eldad,\nnice to meet you.",

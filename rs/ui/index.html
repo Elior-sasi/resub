@@ -1364,7 +1364,9 @@ function renderRv(){const R=S.rv,body=$('#rv-body'),acts=$('#rv-acts');body.repl
   const box=el('div',{class:'rvtext',dir:'auto',role:'group','aria-labelledby':'rv-lab'});const t=c.text||'',T=toks(t);let last=0;
   for(let i=0;i<T.length;i++){const tk=T[i];if(tk.i>last)box.append(document.createTextNode(t.slice(last,tk.i)));const g=alts[i];const isU=unk.has(tk.w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu,''));
     if(g){const w=T.slice(i,g.i2).map(x=>x.w);const end=T[g.i2-1].i+T[g.i2-1].w.length;
-      box.append(el('button',{class:'wd'+(isU?' unk':''),text:t.slice(tk.i,end),'aria-haspopup':'true','aria-label':`${w.join(' ')} - יש ${g.reps.length} חלופות`,onclick:e=>rvPop(e.currentTarget,c,g)}));last=end;i=g.i2-1;continue}
+      /* words across a line break ("telling.\n-Why"): one button per line - a button holding the break stood on two
+         lines of its own and pushed the words around it (2026-12-16) */
+      t.slice(tk.i,end).split('\n').forEach((part,j)=>{if(j)box.append(document.createTextNode('\n'));if(part)box.append(el('button',{class:'wd'+(isU?' unk':''),text:part,'aria-haspopup':'true','aria-label':`${w.join(' ')} - יש ${g.reps.length} חלופות`,onclick:e=>rvPop(e.currentTarget,c,g)}))});last=end;i=g.i2-1;continue}
     if(isU){box.append(el('button',{class:'wd unk',text:tk.w,'aria-label':`${tk.w} - לא במילון`,onclick:e=>rvPop(e.currentTarget,c,{i1:i,i2:i+1,was:tk.w,reps:[]})}));last=tk.i+tk.w.length;continue}
     box.append(document.createTextNode(tk.w));last=tk.i+tk.w.length}
   if(last<t.length)box.append(document.createTextNode(t.slice(last)));if(!t)box.append(el('span',{class:'unit',text:'(ריק)'}));col.append(box);

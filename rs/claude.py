@@ -146,7 +146,11 @@ def check(d, cues, s, log=print, prog=None, only=None, save=None):
             if t != c["text"]:
                 changed[0] += 1
             c["text"] = t
-            if r["sure"] and close >= 0.7 and not c.get("claude_scene") and not c.get("odd_colour"):
+            if r["sure"] and close >= 0.7 and not c.get("claude_scene"):
+                # sure, close, and a subtitle by Claude's eye: also a cue marked only for its colour (a real
+                # pinkish subtitle at 00:31:24 of Bonjour Monsieur Shlomi stayed in review though Claude was sure)
+                if c.pop("odd_colour", None):
+                    c["colour_ok"] = True
                 c["review"] = False
                 c["conf"] = max(c.get("conf", 0), 0.9)
             c["claude"] = True
