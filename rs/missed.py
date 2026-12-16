@@ -69,11 +69,18 @@ def samples(n, cues, fps, lo=0, hi=None):
     cov = np.zeros(n, bool)
     for c in cues:
         cov[max(0, c["a"]):min(n, c["b"] + 1)] = True
+    # where each covered stretch ends: a step inside a cue never jumps over the gap after it - a gap under a second
+    # (a cue lost for 11 frames over a white shirt, 00:44:15 of Bonjour Monsieur Shlomi) was never read
+    run_end = np.zeros(n, np.int64); e = n - 1
+    for i in range(n - 1, -1, -1):
+        if not cov[i]:
+            e = i - 1
+        run_end[i] = e
     out, f = [], lo
     step_in, step_gap = max(1, int(round(fps))), max(1, int(round(fps / 4)))
     while f <= hi:
         out.append(f)
-        f += step_in if cov[f] else step_gap
+        f = min(f + step_in, int(run_end[f]) + 1) if cov[f] else f + step_gap
     return out, cov
 
 

@@ -179,6 +179,21 @@ if [c["id"] for c in _cs] != [1, 3, 4, 5] or [r["why"] for r in _rm] != ["inner"
     bad.append(f"tidy kept/removed the wrong cues: {[c['id'] for c in _cs]} {_rm}")
 if not _cs[-1].get("odd_colour") or any(c.get("odd_colour") for c in _cs[:-1]):
     bad.append("tidy: the gold logo cue should be (and only it) marked odd_colour")
+# the same subtitle cut in two (lost for a few frames, the gap read and the first lengthened): one cue
+_cs = [{"id": 1, "a": 100, "b": 129, "pos": "bottom", "text": "Which one, Abir or Adir?", "segs": [1]},
+       {"id": 2, "a": 131, "b": 177, "pos": "bottom", "text": "Which one, Abir or Adir?", "segs": [2]},
+       {"id": 3, "a": 182, "b": 240, "pos": "bottom", "text": "Doesn't matter.", "segs": [3]},
+       {"id": 4, "a": 300, "b": 330, "pos": "bottom", "text": "Yes.", "segs": [4]},
+       {"id": 5, "a": 345, "b": 380, "pos": "bottom", "text": "Yes.", "segs": [5]}]
+_rm = []
+pipeline.tidy(_cs, _rm, log=lambda *a: None)
+if [(c["id"], c["a"], c["b"]) for c in _cs] != [(1, 100, 177), (3, 182, 240), (4, 300, 330), (5, 345, 380)] or [r["why"] for r in _rm] != ["joined"]:
+    bad.append(f"tidy join: {[(c['id'], c['a'], c['b']) for c in _cs]} {[r['why'] for r in _rm]}")
+# the deep check reads a short gap between two cues (it was stepped over: 1 s steps inside cues)
+from rs import missed as _ms0
+_fr, _ = _ms0.samples(400, [{"a": 0, "b": 120}, {"a": 132, "b": 300}], 25)
+if not any(121 <= f <= 131 for f in _fr):
+    bad.append(f"deep check samples skip a short gap: {[f for f in _fr if 100 <= f <= 160]}")
 # English as subtitles write it
 for _a, _b in (("You re late", "You're late"), ("I don t know", "I don't know"), ("Il ask you", "I'll ask you"),
                ("-l heard.", "- I heard."), ("I feel ill", "I feel ill"), ("What s up?", "What's up?")):

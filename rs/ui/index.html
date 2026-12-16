@@ -888,7 +888,7 @@ function tmFix(){const minS=+$('#tm-min').value||0.7,gap=+$('#tm-gap').value||2;
 function tmMark(){const ids=new Set([...S.tm.short,...S.tm.touch].map(c=>c.id));S.tmIds=ids;$('#d-tm').close();setFilter('tm');say(`${ids.size} כתוביות ברשימה - תזמון לבדיקה`)}
 
 // ---- the end report: what was found, what was taken out (and can come back)
-const WHY={graphic:'שלט / מסך / קרדיט',plate:'לוחית / מספר',lang:'שפה אחרת',sign:'מילה על שלט / לוגו',junk:'זבל מהתמונה',inner:'חלק מכתובית אחרת'};
+const WHY={graphic:'שלט / מסך / קרדיט',plate:'לוחית / מספר',lang:'שפה אחרת',sign:'מילה על שלט / לוגו',junk:'זבל מהתמונה',joined:'אוחדה עם אותה כתובית שנחתכה לשתיים',inner:'חלק מכתובית אחרת'};
 function openReport(){if(!S.proj)return;const L=live();const rv=L.filter(c=>c.review&&!c.checked).length,unk=L.filter(c=>(S.unk[c.id]||[]).length).length,
   filt=L.filter(c=>c.filtered).length,rm=S.removed.length,tm=tmFind(0.7,2);
   const ul=$('#rp-rows');ul.replaceChildren();
@@ -1046,7 +1046,12 @@ function follow(){const wrap=$('#tlwrap'),x=S.frame*pxf();
 function at(f,pos){return live().find(c=>c.pos===pos&&f>=c.a&&f<=c.b)}
 function styleSub(e,c){e.textContent='';e.style.fontSize='';e.style.lineHeight='';if(!c)return;e.textContent=c.text||'';if(e.closest('#ocrbar')&&(c.text||'').split('\n').length>2){e.style.fontSize='.95em';e.style.lineHeight='1.12'}e.style.fontStyle=c.italic?'italic':'normal';e.style.color=c.color&&!isWhite(c.color)?c.color:(e.closest('#ocrbar')?'':'#fff')}
 function updSubs(){styleSub($('#subs'),at(S.frame,'bottom'));styleSub($('#subs-top'),at(S.frame,'top'))}
-function updTime(){updSubs();$('#tc').textContent=tc(S.frame);$('#tc2').textContent=tc(S.frame);const ph=$('#playhead');if(ph)ph.style.left=S.frame*pxf()+'px';heatSoon()}
+/* the cue under the playhead becomes the selected one (panel + list), like Subtitle Edit - while playing and when
+   stepping; not while typing in the panel or the list, and not when the playhead is between cues */
+function followSel(){if(!S.proj||S.dragging||S.listEdit!=null)return;const ae=document.activeElement;if(ae&&(ae.tagName==='TEXTAREA'||ae.tagName==='INPUT'))return;
+  const s0=S.sel!=null&&cue(S.sel);if(s0&&S.frame>=s0.a&&S.frame<=s0.b)return;const c=at(S.frame,'bottom')||at(S.frame,'top');if(c&&c.id!==S.sel)select(c.id,false)}
+let fsT=0;function followSoon(){if(!fsT)fsT=setTimeout(()=>{fsT=0;followSel()},60)}
+function updTime(){updSubs();followSoon();$('#tc').textContent=tc(S.frame);$('#tc2').textContent=tc(S.frame);const ph=$('#playhead');if(ph)ph.style.left=S.frame*pxf()+'px';heatSoon()}
 const PLAY='<path d="M7 4v16l13-8z"/>',PAUSE='<path d="M6 4h4v16H6zm8 0h4v16h-4z"/>';
 function playIcon(p){$('#playico').innerHTML=p?PAUSE:PLAY;$('#t-play').setAttribute('aria-label',p?'עצור (רווח)':'נגן (רווח)')}
 function play(){if(!S.proj)return;if(!S.playable)return say('הווידאו עוד מוכן לניגון - בינתיים אפשר לעבור פריים-פריים',true);if(S.shuttle){stopShuttle();return}

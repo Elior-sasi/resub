@@ -632,6 +632,9 @@ def run(d, s, log=print, prog=_noop, stage=_noop, live=None, resume=True):
             for m_ in missed_spans:
                 m_["start"], m_["end"] = tm_(m_["a"], m_["b"])
         tidy(cues, removed, log)
+        tm_ = project.timing(d)
+        for c_ in cues:
+            c_["start"], c_["end"] = tm_(c_["a"], c_["b"])
         ckpt.save(d, K, "deep_done", regs=regs, end=end, cues=cues, removed=removed, missed=missed_spans)
     claude_err = None
     if s.get("claude") and s.get("claude_key"):
@@ -676,6 +679,27 @@ def tidy(cues, removed, log=print):
       marked for review ('odd_colour') - only marked, coloured lines can be real subtitles (songs, signs read out)."""
     live = [c for c in cues if not c.get("deleted")]
     gone = set()
+    # the same subtitle cut in two: the same text, the same place, <= 3 frames apart (after the deep check read the
+    # gap and lengthened the first up to the second) - one cue. "Which one, Abir or Adir?" at 00:44:15 of Bonjour
+    # Monsieur Shlomi went off for 11 frames over a white shirt and came back as a second cue (2026-12-16).
+    for pos in {c.get("pos", "bottom") for c in live}:
+        row = sorted([c for c in live if c.get("pos", "bottom") == pos], key=lambda c: c["a"])
+        cur = None
+        for c in row:
+            if cur is not None and c["a"] - cur["b"] - 1 <= 3 and vote.key(c["text"]) and \
+                    vote.sim(vote.key(c["text"]), vote.key(cur["text"])) >= 0.92:
+                cur["b"] = max(cur["b"], c["b"])
+                cur["segs"] = list(cur.get("segs") or []) + [x for x in (c.get("segs") or []) if x not in (cur.get("segs") or [])]
+                if c.get("review") and not cur.get("review"):
+                    cur["review"] = True
+                gone.add(id(c)); continue
+            cur = c
+    if gone:
+        removed += [_gone(c, "joined") for c in live if id(c) in gone]
+        cues[:] = [c for c in cues if id(c) not in gone]
+        log(f"{len(gone)} כתוביות שנחתכו לשתיים אוחדו")
+        live = [c for c in cues if not c.get("deleted")]
+        gone = set()
     for c in live:
         kc = vote.key(c["text"])
         if not kc:
