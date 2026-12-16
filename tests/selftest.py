@@ -193,8 +193,20 @@ if not he:
     _rest = [c for c in cues if c is not _gone]
     _sp = _ms.check(clip, _info, _regs, _rest, d, _o2.engine("paddle", "auto", "small", False), log=print,
                     n=project.load(d).get("n_frames"))
-    if not [m for m in _sp if m["why"] == "gap" and vote.sim(m["text"], _gone["text"]) >= 0.6 and m["a"] <= _gone["b"] and m["b"] >= _gone["a"]]:
-        bad.append(f"deep check did not find the left-out cue {_gone['text']!r}: {[(m['why'], m['text']) for m in _sp]}")
+    _hit = [m for m in _sp if m["why"] == "add" and vote.sim(m["text"], _gone["text"]) >= 0.6]
+    if not _hit or abs(_hit[0]["fix_a"] - _gone["a"]) > 3 or abs(_hit[0]["fix_b"] - _gone["b"]) > 3:
+        bad.append(f"deep check did not add the left-out cue {_gone['text']!r} at {_gone['a']}-{_gone['b']}: "
+                   f"{[(m['why'], m['text'], m.get('fix_a'), m.get('fix_b')) for m in _sp]}")
+    # a cue that ends a second too early is lengthened to its real end
+    import copy as _cp
+    _short = _cp.deepcopy(cues)
+    _tgt = max([c for c in _short if c["pos"] == "bottom" and c["id"] != _gone["id"]], key=lambda c: c["b"] - c["a"])
+    _real_b = _tgt["b"]; _tgt["b"] -= max(10, (_tgt["b"] - _tgt["a"]) // 2)
+    _sp2 = _ms.check(clip, _info, _regs, _short, d, _o2.engine("paddle", "auto", "small", False), log=print,
+                     n=project.load(d).get("n_frames"))
+    _t = [m for m in _sp2 if m["why"] == "time" and m["cue"] == _tgt["id"]]
+    if not _t or abs(_t[0]["fix_b"] - _real_b) > 3:
+        bad.append(f"deep check did not lengthen the cut cue to {_real_b}: {[(m['why'], m.get('cue'), m.get('fix_b')) for m in _sp2]}")
 
 # picking frames from a long film: many ranges go to ffmpeg in a file (too long for the Windows command line)
 from rs import vio

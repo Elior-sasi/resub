@@ -100,6 +100,71 @@ def speech(video, n, fps, lo=0, hi=None):
     return [(max(a, lo), min(b, hi)) for a, b in out if b >= lo and a <= hi]
 
 
+def _probe(video, W, H, fps, frames, band, text_at, want):
+    """Walk the frames in the order given while the band still shows `want` (sim >= 0.7); the last such frame."""
+    if not frames:
+        return None
+    r, y0, y1 = band
+    pics = dict(vio.frames_at(video, W, H, [(f, f) for f in sorted(frames)], fps=fps))
+    last = None
+    for f in frames:
+        fr = pics.get(f)
+        if fr is None:
+            break
+        t, _ = text_at(fr, r, y0, y1)
+        if not t or vote.sim(vote.key(t), vote.key(want)) < 0.7:
+            break
+        last = f
+    return last
+
+
+def settle(spans, cues, video, W, H, fps, n, bands, text_at, log=print):
+    """What the deep check found in the gaps, sorted out against the cues:
+    - the same text past a cue's edge: read on frame by frame; under 3 frames more - nothing to fix (fades);
+      more - the cue ends too early (or starts too late): 'time', with fix_a/fix_b,
+      the exact frames found by reading frame by frame past the last sample (pale backgrounds: the scan
+      lost a cue's last second at 00:21:28 and 00:43:48 of Bonjour Monsieur Shlomi);
+    - text no cue has - a cue the scan missed: 'add', with its exact frames ("Why?", "Sorry.", "Yes." -
+      white letters with a thin outline on a pale shirt / floor give the scan almost no ink)."""
+    step = max(1, int(round(fps / 4)))
+    live = sorted([c for c in cues if not c.get("deleted")], key=lambda c: c["a"])
+    out = []
+    for s in spans:
+        if s["why"] != "gap":
+            out.append(s); continue
+        band = bands.get(s["r"])
+        same = [c for c in live if c.get("pos", "bottom") == s["pos"] and
+                max(c["a"] - s["b"], s["a"] - c["b"]) <= 2 * fps and vote.sim(c["text"], s["text"]) >= 0.8]
+        c = min(same, key=lambda c: max(c["a"] - s["b"], s["a"] - c["b"], 0)) if same else None
+        prv = max([x["b"] for x in live if x["b"] < s["a"] and x is not c] or [-1])
+        nxt = min([x["a"] for x in live if x["a"] > s["b"] and x is not c] or [n])
+        far = int(2 * fps)                                       # how far to read on, frame by frame
+        if c is not None:
+            fa, fb = c["a"], c["b"]
+            if s["b"] > c["b"]:
+                e = _probe(video, W, H, fps, list(range(s["b"] + 1, min(nxt - 2, s["b"] + far) + 1)), band, text_at, s["text"])
+                fb = min(nxt - 2, e if e is not None else s["b"])
+            if s["a"] < c["a"]:
+                e = _probe(video, W, H, fps, list(range(s["a"] - 1, max(prv + 2, s["a"] - far) - 1, -1)), band, text_at, s["text"])
+                fa = max(prv + 2, e if e is not None else s["a"])
+            if c["a"] - fa < 3 and fb - c["b"] < 3:
+                continue                         # a frame or two at the edge (the samples fell there): nothing to fix
+            s.update(why="time", cue=c["id"], fix_a=min(fa, c["a"]), fix_b=max(fb, c["b"]))
+        else:
+            if band is None:
+                out.append(s); continue
+            e1 = _probe(video, W, H, fps, list(range(s["a"] - 1, max(prv + 2, s["a"] - far) - 1, -1)), band, text_at, s["text"])
+            e2 = _probe(video, W, H, fps, list(range(s["b"] + 1, min(nxt - 2, s["b"] + far) + 1)), band, text_at, s["text"])
+            fa = e1 if e1 is not None else s["a"]
+            fb = e2 if e2 is not None else s["b"]
+            s.update(why="add", fix_a=fa, fix_b=max(fb, fa + 2))
+        out.append(s)
+    na, nt = sum(s["why"] == "add" for s in out), sum(s["why"] == "time" for s in out)
+    if na or nt:
+        log(f"בדיקה עמוקה: {na} כתוביות שהסריקה פספסה נוספו, {nt} כתוביות הוארכו")
+    return out
+
+
 def check(video, info, regs, cues, d, eng, strip=None, inks=None, lang="auto", log=print, prog=None, rng=None,
           stop=None, n=None):
     W, H = info["width"], info["height"]
@@ -107,46 +172,53 @@ def check(video, info, regs, cues, d, eng, strip=None, inks=None, lang="auto", l
     n = n or info.get("frames") or int(round(info["duration"] * fps))
     lo, hi = (rng or [0, n - 1])
     live = [c for c in cues if not c.get("deleted")]
-    frames, cov = samples(n, live, fps, lo, hi)
+    # sampling (and "speech with no cue") goes by the dialogue cues: a cue at the top is a sign, not the line spoken
+    frames, cov = samples(n, [c for c in live if c.get("pos", "bottom") != "top"] or live, fps, lo, hi)
     log(f"בדיקה עמוקה: קורא {len(frames)} פריימים (פריים בשנייה בכתוביות, 4 בשנייה ברווחים)")
-    by_frame = {}
+    by_frame = {}                                       # (position, frame) -> cue: a top cue says nothing of the bottom
     for c in live:
         for f in range(c["a"], c["b"] + 1):
-            by_frame.setdefault(f, c)
+            by_frame.setdefault((c.get("pos", "bottom"), f), c)
     bands = []
     for r in regs:
         y0, y1 = int(r["y0"] * H), int(r["y1"] * H)
         bands.append((r, y0, y1))
     hits = []
     crops_dir = os.path.join(d, "crops"); os.makedirs(crops_dir, exist_ok=True)
+
+    def text_at(fr, r, y0, y1):
+        """The subtitle-like text in one band of one frame ("" when none) and the band picture."""
+        crop = np.ascontiguousarray(fr[y0:y1])
+        lines = eng.read(crop)
+        if not lines:
+            return "", crop
+        th = r["text_h"] * H
+        if strip is not None and inks is not None:
+            cleaned, nd, only = strip(crop, inks(r, th), lines, cx=W / 2, W=W)
+            if only:
+                return "", crop
+            if nd:
+                lines = eng.read(cleaned)
+        # subtitle-like lines only: letter height near the subtitles', across the middle of the picture
+        lines = [ln for ln in lines if 0.45 * th <= ln["box"][3] - ln["box"][1] <= 1.8 * th
+                 and ln["box"][0] <= W * 0.62 and ln["box"][2] >= W * 0.38]
+        text = keep_text(vote.clean("\n".join(ln["text"] for ln in lines)))
+        return (text if text and _read_ok(text) else ""), crop
+
     for i, (f, fr) in enumerate(vio.frames_at(video, W, H, [(f, f) for f in frames], fps=fps)):
         if stop and stop():
             break
         if prog and i % 20 == 0:
             prog(i / max(1, len(frames)), i, len(frames))
         for r, y0, y1 in bands:
-            crop = np.ascontiguousarray(fr[y0:y1])
-            lines = eng.read(crop)
-            if not lines:
+            text, crop = text_at(fr, r, y0, y1)
+            if not text:
                 continue
-            th = r["text_h"] * H
-            if strip is not None and inks is not None:
-                cleaned, nd, only = strip(crop, inks(r, th), lines, cx=W / 2, W=W)
-                if only:
-                    continue
-                if nd:
-                    lines = eng.read(cleaned)
-            # subtitle-like lines only: letter height near the subtitles', across the middle of the picture
-            lines = [ln for ln in lines if 0.45 * th <= ln["box"][3] - ln["box"][1] <= 1.8 * th
-                     and ln["box"][0] <= W * 0.62 and ln["box"][2] >= W * 0.38]
-            text = keep_text(vote.clean("\n".join(ln["text"] for ln in lines)))
-            if not text or not _read_ok(text):
-                continue
-            c = by_frame.get(f)
+            c = by_frame.get((r.get("pos", "bottom"), f))
             if c is None:
                 why = "gap"
             else:
-                if lang == "he" or c.get("pos") != r.get("pos", "bottom"):
+                if lang == "he":
                     continue
                 kc, kt = vote.key(c["text"]), vote.key(text)
                 if kt in kc or vote.sim(kc, kt) >= 0.6:
@@ -167,6 +239,7 @@ def check(video, info, regs, cues, d, eng, strip=None, inks=None, lang="auto", l
             continue
         spans.append({"a": h["f"], "b": h["f"], "text": h["text"], "why": h["why"], "r": h["r"], "pos": h["pos"],
                       "cue": h["cue"], "_crop": h["crop"]})
+    spans = settle(spans, live, video, W, H, fps, n, {r["id"]: (r, y0, y1) for r, y0, y1 in bands}, text_at, log)
     # the sound: someone speaks and no cue, no text found either
     taken = np.zeros(n, bool)
     for s in spans:
@@ -181,7 +254,7 @@ def check(video, info, regs, cues, d, eng, strip=None, inks=None, lang="auto", l
     spans.sort(key=lambda s: s["a"])
     for k, s in enumerate(spans):
         s["id"] = k + 1
-        if s["why"] != "speech":
+        if s["why"] in ("gap", "diff"):
             s["b"] = min(n - 1, s["b"] + int(fps / 4))
         cr = s.pop("_crop", None)
         if cr is not None:
@@ -190,6 +263,6 @@ def check(video, info, regs, cues, d, eng, strip=None, inks=None, lang="auto", l
             cv2.imwrite(os.path.join(crops_dir, f"miss{s['id']}.jpg"), cv2.resize(cr, None, fx=sc, fy=sc),
                         [cv2.IMWRITE_JPEG_QUALITY, 85])
             s["img"] = f"miss{s['id']}.jpg"
-    nt = sum(1 for s in spans if s["why"] != "speech")
-    log(f"בדיקה עמוקה: {nt} מקומות שאולי פוספס בהם טקסט, {len(spans) - nt} עם דיבור בלי כתובית")
+    nt = sum(1 for s in spans if s["why"] in ("gap", "diff"))
+    log(f"בדיקה עמוקה: {nt} מקומות שאולי פוספס בהם טקסט, {sum(1 for s in spans if s["why"] == "speech")} עם דיבור בלי כתובית")
     return spans

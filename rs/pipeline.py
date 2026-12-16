@@ -566,7 +566,12 @@ def run(d, s, log=print, prog=_noop, stage=_noop, live=None):
                                         inks=ink_for, lang=lang, log=log, prog=dprog, rng=rng, n=N)
         except Exception as e:
             log("הבדיקה העמוקה דולגה: " + str(e))
+        # what the deep check sorted out goes into the cues (marked for review): missed cues added, short ones lengthened
+        apply_deep(cues, missed_spans)
+        missed_spans = [m_ for m_ in missed_spans if m_["why"] not in ("add", "time")]
         tm_ = project.timing(d)
+        for c_ in cues:
+            c_["start"], c_["end"] = tm_(c_["a"], c_["b"])
         for m_ in missed_spans:
             m_["start"], m_["end"] = tm_(m_["a"], m_["b"])
     claude_err = None
@@ -589,6 +594,25 @@ def run(d, s, log=print, prog=_noop, stage=_noop, live=None):
     log(f"{len(cues)} כתוביות" + (f", {rv} מסומנות לבדיקה" if rv else "") + f" ({round(time.time() - t0)} שניות)")
     prog(1.0)
     return data
+
+
+def apply_deep(cues, spans):
+    """Deep-check results into the cues: 'time' moves a cue's edges out (fix_a/fix_b), 'add' makes a new cue
+    from the text read there. Both are marked for review (deep: 'time' / 'add') so they are looked at."""
+    by = {c["id"]: c for c in cues}
+    nid = max([c["id"] for c in cues] or [0])
+    for m in spans:
+        if m["why"] == "time" and m.get("cue") in by:
+            c = by[m["cue"]]
+            c["a"], c["b"] = min(c["a"], m["fix_a"]), max(c["b"], m["fix_b"])
+            c["review"] = True; c["deep"] = "time"
+        elif m["why"] == "add":
+            nid += 1
+            cues.append({"id": nid, "seg": None, "segs": [], "r": m["r"], "pos": m["pos"], "a": m["fix_a"],
+                         "b": m["fix_b"], "text": m["text"], "conf": 0.7, "italic": False, "color": "#ffffff",
+                         "cands": [{"engine": "deep", "variant": "o", "k": 0, "text": m["text"], "conf": 0.7, "votes": 1}],
+                         "img": m.get("img"), "review": True, "checked": False, "deep": "add"})
+    cues.sort(key=lambda c: (c["a"], c.get("pos") == "top"))
 
 
 def _text(lines):
