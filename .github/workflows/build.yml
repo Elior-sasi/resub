@@ -38,7 +38,7 @@ jobs:
       - name: FFmpeg
         shell: pwsh
         run: |
-          Invoke-WebRequest https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip -OutFile ff.zip
+          $u=@("https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip","https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip","https://github.com/GyanD/codexffmpeg/releases/download/8.0/ffmpeg-8.0-essentials_build.zip"); $ok=$false; foreach($x in $u){ for($i=0;$i -lt 3 -and -not $ok;$i++){ try { Invoke-WebRequest $x -OutFile ff.zip; $ok=$true } catch { Write-Host "ffmpeg download failed: $x"; Start-Sleep 10 } } if($ok){break} }; if(-not $ok){ exit 1 }
           Expand-Archive ff.zip -DestinationPath ff
           New-Item -ItemType Directory -Force bin | Out-Null
           Get-ChildItem ff -Recurse -Include ffmpeg.exe,ffprobe.exe | Copy-Item -Destination bin
@@ -76,7 +76,7 @@ jobs:
       - name: FFmpeg
         shell: pwsh
         run: |
-          Invoke-WebRequest https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip -OutFile ff.zip
+          $u=@("https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip","https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip","https://github.com/GyanD/codexffmpeg/releases/download/8.0/ffmpeg-8.0-essentials_build.zip"); $ok=$false; foreach($x in $u){ for($i=0;$i -lt 3 -and -not $ok;$i++){ try { Invoke-WebRequest $x -OutFile ff.zip; $ok=$true } catch { Write-Host "ffmpeg download failed: $x"; Start-Sleep 10 } } if($ok){break} }; if(-not $ok){ exit 1 }
           Expand-Archive ff.zip -DestinationPath ff
           New-Item -ItemType Directory -Force bin | Out-Null
           Get-ChildItem ff -Recurse -Include ffmpeg.exe,ffprobe.exe | Copy-Item -Destination bin
@@ -123,7 +123,7 @@ jobs:
       - name: FFmpeg
         shell: pwsh
         run: |
-          Invoke-WebRequest https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip -OutFile ff.zip
+          $u=@("https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip","https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip","https://github.com/GyanD/codexffmpeg/releases/download/8.0/ffmpeg-8.0-essentials_build.zip"); $ok=$false; foreach($x in $u){ for($i=0;$i -lt 3 -and -not $ok;$i++){ try { Invoke-WebRequest $x -OutFile ff.zip; $ok=$true } catch { Write-Host "ffmpeg download failed: $x"; Start-Sleep 10 } } if($ok){break} }; if(-not $ok){ exit 1 }
           Expand-Archive ff.zip -DestinationPath ff
           New-Item -ItemType Directory -Force bin | Out-Null
           Get-ChildItem ff -Recurse -Include ffmpeg.exe,ffprobe.exe | Copy-Item -Destination bin
