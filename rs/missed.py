@@ -264,5 +264,6 @@ def check(video, info, regs, cues, d, eng, strip=None, inks=None, lang="auto", l
                         [cv2.IMWRITE_JPEG_QUALITY, 85])
             s["img"] = f"miss{s['id']}.jpg"
     nt = sum(1 for s in spans if s["why"] in ("gap", "diff"))
-    log(f"בדיקה עמוקה: {nt} מקומות שאולי פוספס בהם טקסט, {sum(1 for s in spans if s["why"] == "speech")} עם דיבור בלי כתובית")
+    ns = sum(1 for s in spans if s["why"] == "speech")
+    log(f"בדיקה עמוקה: {nt} מקומות שאולי פוספס בהם טקסט, {ns} עם דיבור בלי כתובית")
     return spans
