@@ -522,6 +522,7 @@ html[data-theme=light] #busy-steps li{background:var(--card);color:var(--mut)}ht
 .rvsum .more{margin-top:16px;color:var(--mut)}
 @media (prefers-reduced-motion:no-preference){.rvtoast{animation:rvin .2s ease-out}@keyframes rvin{from{opacity:0;transform:translateY(8px)}}}
 @media (forced-colors:active){.rvtext .wd{text-decoration-color:Highlight}.rvb{border:2px solid ButtonText}}
+#d-ask{width:min(460px,92vw);padding:22px 26px}#d-ask .asktxt{font-size:1.05em;line-height:1.5;margin:8px 0 18px;color:var(--fg)}#d-ask .dfoot{display:flex;gap:10px;justify-content:flex-start}
 </style>
 </head>
 <body>
@@ -670,7 +671,7 @@ html[data-theme=light] #busy-steps li{background:var(--card);color:var(--mut)}ht
     <label for="s-subkit">SubKit</label><span style="display:flex;gap:6px"><input type="text" id="s-subkit" dir="ltr" placeholder="נמצא לבד - או בחר את SubtitleEdit.exe" style="flex:1" aria-describedby="subkit-d"><button type="button" class="qbtn" id="s-subkit-pick">בחר...</button></span>
     <div></div><div id="subkit-d" class="unit">הקובץ שנפתח ב"פתח ב-SubKit". ריק = התקנה רגילה.</div>
     <label for="s-deep">בדיקה עמוקה</label><label class="chk"><input type="checkbox" id="s-deep" aria-describedby="deep-d"> לחפש כתוביות שפוספסו בסוף כל ריצה</label>
-    <div></div><div id="deep-d" class="unit">קורא פריים בכל שנייה בכתוביות ו-4 בשנייה ברווחים, ומקשיב לדיבור בלי כתובית. מוסיף כ-30-60 דקות לסרט.</div>
+    <div></div><div id="deep-d" class="unit">קורא פריים בכל שנייה בכתוביות ו-4 בשנייה ברווחים, ומקשיב לדיבור בלי כתובית. כתובית שהסריקה פספסה נוספת לבד, וכתובית שנגמרת מוקדם מדי מוארכת - שתיהן מסומנות לבדיקה. מוסיף כשעה לסרט באורך מלא.</div>
     <label for="s-graph">טקסט בתמונה</label><label class="chk"><input type="checkbox" id="s-graph" aria-describedby="graph-d"> לדלג על שלטים, מסכים, לוחיות וקרדיטים</label>
     <div></div><div id="graph-d" class="unit">אותיות כהות על רקע בהיר (מסך, שלט), מספרים בלבד שאינם בצבע הכתוביות (לוחית), וטקסט בצד התמונה או בטורים (קרדיטים) - אינם כתוביות.</div>
     <label for="s-langf">שפה</label><label class="chk"><input type="checkbox" id="s-langf" aria-describedby="langf-d"> להוציא שורות בשפה אחרת ושורות בלי מילים</label>
@@ -721,6 +722,8 @@ html[data-theme=light] #busy-steps li{background:var(--card);color:var(--mut)}ht
   <div class="df"><button class="qbtn" data-close>סגור</button></div></dialog>
 <dialog id="d-missed" aria-labelledby="dms-h"><h2 class="dh" id="dms-h">אולי פוספס טקסט</h2><div class="db"><p class="note" style="padding:0">הבדיקה העמוקה קראה פריים בכל שנייה בכתוביות ו-4 בשנייה ברווחים. כאן מה שנמצא ואין לו כתובית, ומקומות שמדברים בהם ואין כתובית.</p><ul id="ms-items" class="nsl msl"></ul></div>
   <div class="df"><button class="qbtn" data-close>סגור</button></div></dialog>
+<dialog id="d-ask" aria-labelledby="ask-h" aria-describedby="ask-t"><h2 class="dh" id="ask-h">לאשר?</h2><p id="ask-t" class="asktxt"></p>
+  <div class="dfoot"><button class="cta" id="ask-ok">אישור</button><button class="qbtn" id="ask-no">ביטול</button></div></dialog>
 <dialog id="d-rv" aria-labelledby="rv-h"><div class="rvh"><h2 id="rv-h">בדיקה</h2><span class="rvc" id="rv-c" role="status"></span><span class="sp"></span><span class="rvt" id="rv-t"></span>
   <button class="qbtn" id="rv-close" title="Esc">סגור</button></div><div class="rvbody" id="rv-body"></div><div class="rvacts" id="rv-acts"></div></dialog>
 <dialog id="d-done" aria-labelledby="dd-h"><h2 class="dh" id="dd-h">הזיהוי הסתיים</h2><div class="db"><p id="dd-sum" class="big" role="status"></p><p class="note" style="padding:0">כתוביות שהקריאות לא הסכימו עליהן מסומנות "לבדיקה". Enter עובר לבאה, ואחרי התיקון Enter שוב מסמן אותה כנבדקה.</p></div>
@@ -878,7 +881,7 @@ function openReport(){if(!S.proj)return;const L=live();const rv=L.filter(c=>c.re
   row(L.length,'כתוביות',null);row(rv,'לבדיקה (הקריאות לא הסכימו)','מצב בדיקה',()=>openReview());
   row(unk,'עם מילה שלא במילון','הצג',()=>setFilter('unk'));row(filt,'שהוצאה מהן שורה (שפה אחרת / בלי מילים)','הצג',()=>setFilter('filt'));
   row(L.filter(c=>c.claude_fix).length,'ש-Claude תיקן','הצג',()=>setFilter('cfix'));row(L.filter(c=>c.claude_diff&&c.review&&!c.checked).length,'ש-Claude קרא אחרת - לבדיקה','הצג',()=>{setFilter('rv');S.sel=null;markNext()});
-  row(tm.short.length+tm.touch.length,'עם תזמון לבדיקה','בדיקת תזמון',openTiming);row(rm,'שהוסרו - לא כתוביות','הצג',openRemoved);
+  row(L.filter(c=>c.deep==='add').length,'שהבדיקה העמוקה הוסיפה (הסריקה פספסה)','מצב בדיקה',()=>openReview());row(L.filter(c=>c.deep==='time').length,'שהבדיקה העמוקה האריכה','מצב בדיקה',()=>openReview());row(tm.short.length+tm.touch.length,'עם תזמון לבדיקה','בדיקת תזמון',openTiming);row(rm,'שהוסרו - לא כתוביות','הצג',openRemoved);
   {const mt=(S.missed||[]).filter(m=>m.why!=='speech').length,ms=(S.missed||[]).filter(m=>m.why==='speech').length;
    row(mt,'מקומות שאולי פוספס בהם טקסט (בדיקה עמוקה)','הצג',()=>openMissed('text'));row(ms,'מקומות עם דיבור בלי כתובית','הצג',()=>openMissed('speech'))}
   openDlg('#d-report')}
@@ -1065,9 +1068,9 @@ $('#reg-auto').onclick=async()=>{await api('/api/regions',{regions:null});S.regs
 $('#reg-done').onclick=()=>regEdit(false);$('#q-regions').onclick=()=>regEdit(!S.regEdit);
 
 // ================================================================ jobs & status
-async function run(){if(!S.proj)return;if(S.cues.length&&!confirm('לזהות מחדש'+(S.range?' (רק בטווח שסימנת)':'')+'? הכתוביות והתיקונים הנוכחיים יוחלפו.'))return;await flush();
+async function run(){if(!S.proj)return;if(S.cues.length&&!await ask('לזהות מחדש'+(S.range?' (רק בטווח שסימנת)':'')+'?','הכתוביות והתיקונים הנוכחיים יוחלפו.','לזהות מחדש'))return;await flush();
   S.liveN=0;S.liveOrig={};S.liveV=-1;const r=await api('/api/run',{job:'run'});if(!r.ok)return say(r.error||'לא התחיל',true);
-  S.cues=[];S.sel=null;S.undo=[];S.redo=[];renderAll()}
+  S.cues=[];S.missed=[];S.removed=[];S.sel=null;S.undo=[];S.redo=[];renderAll()}
 async function reocr(ids){if(S.running)return say('אפשר לקרוא שוב אחרי שהזיהוי מסתיים',true);await flush();const r=await api('/api/run',{job:'reocr',ids});if(!r.ok)say(r.error||'לא התחיל',true)}
 async function askClaude(ids){if(S.running)return say('אפשר אחרי שהעבודה הנוכחית מסתיימת',true);await flush();const r=await api('/api/run',{job:'claude',ids});if(!r.ok)say(r.error||'לא התחיל',true)}
 async function exportSrt(ask,fmt){if(!S.proj)return;await flush();const r=await api('/api/export',{ask,fmt:fmt||'srt'});if(r.ok)say('נשמר: '+r.path);else if(r.error)say(r.error,true)}
@@ -1142,7 +1145,7 @@ function suryaShow(sy){const st=$('#sy-st');$('#sy-i').hidden=sy.ready||sy.state
     sy.state==='error'?'שגיאה בהתקנה: '+sy.error:'לא מותקן. הורדה חד-פעמית של כ-'+(sy.gpu?'3':'1')+' GB.';
   if(sy.state==='installing')setTimeout(async()=>{if($('#d-settings').open){const r=await api('/api/surya',{});suryaShow(r.surya)}},1500)}
 $('#sy-i').onclick=async()=>{const r=await api('/api/surya',{act:'install'});suryaShow(r.surya)};
-$('#sy-r').onclick=async()=>{if(!confirm('להסיר את Surya מהמחשב?'))return;const r=await api('/api/surya',{act:'remove'});suryaShow(r.surya)};
+$('#sy-r').onclick=async()=>{if(!await ask('להסיר את Surya?','Surya יימחק מהמחשב. אפשר להתקין אותו שוב מההגדרות.','הסר'))return;const r=await api('/api/surya',{act:'remove'});suryaShow(r.surya)};
 $('#nt-test').onclick=()=>api('/api/notify_test',{});
 $('#s-save').onclick=async()=>{const s={lang:$('#s-lang').value,paddle:$('#s-paddle').checked,colour_filter:$('#s-colf').checked,graphics:$('#s-graph').checked,lang_filter:$('#s-langf').checked,deep_check:$('#s-deep').checked,subkit_path:$('#s-subkit').value.trim(),claude:$('#s-claude').checked,claude_all:$('#s-call').checked,claude_key:$('#s-ckey').value.trim(),claude_model:$('#s-cmodel').value,tesseract:$('#s-tess').checked,surya:$('#s-surya').checked,vote:$('#s-vote').checked,quality:$('#s-quality').value,
   sens:+$('#s-sens').value,min_frames:+$('#s-minf').value||6,gpu:$('#s-gpu').checked,tags:$('#s-tags').checked,colour:$('#s-colour').value,rtl_marks:$('#s-rtl').checked,
@@ -1256,6 +1259,10 @@ document.querySelectorAll('[data-split]').forEach(sp=>{sp.addEventListener('mous
     else{const r=app.getBoundingClientRect();const top=clamp(ev.clientY-r.top-48,200,r.height-200);app.style.gridTemplateRows=`48px ${top}px 8px minmax(0,1fr) 28px`}renderTimeline()};
   const up=()=>{removeEventListener('mousemove',mv);removeEventListener('mouseup',up)};addEventListener('mousemove',mv);addEventListener('mouseup',up)})});
 addEventListener('resize',()=>{renderTimeline();showStill()});
+// in-app question (in place of the browser's confirm box)
+function ask(title,text,okLabel){return new Promise(res=>{const d=$('#d-ask');$('#ask-h').textContent=title;$('#ask-t').textContent=text||'';$('#ask-ok').textContent=okLabel||'אישור';
+  const done=v=>{d.removeEventListener('close',onc);$('#ask-ok').onclick=$('#ask-no').onclick=null;if(d.open)d.close();res(v)};const onc=()=>done(false);
+  d.addEventListener('close',onc);$('#ask-ok').onclick=()=>done(true);$('#ask-no').onclick=()=>done(false);d.showModal();$('#ask-ok').focus()})}
 // ================================================================ v2: start screen, run steps, heat map, review mode, fix-all
 async function loadRecent(){const r=await api('/api/recent');const ul=$('#w-recent');ul.replaceChildren();$('#w-rh').hidden=!r.recent.length;
   for(const it of r.recent){const nm=(it.video||'').split(/[\\/]/).pop();const n=it.n||0,rv=it.rv||0;
@@ -1315,7 +1322,7 @@ function rvLeft(){return live().filter(c=>c.review&&!c.checked)}
 function openReview(all){if(!S.proj)return;all=all===true;const L=(all?live().slice():rvLeft()).sort((a,b)=>a.a-b.a);if(vid&&!vid.paused)vid.pause();
   S.rv={ids:L.map(c=>c.id),i:0,ok:0,del:0,fixed:new Set(),edit:false,all};$('#rv-h').textContent=all?'בדיקה - כל הכתוביות':'בדיקה';const d=$('#d-rv');if(!d.open){closeMenu(true);d.showModal()}renderRv()}
 function rvCue(){const R=S.rv;while(R.i<R.ids.length){const c=cue(R.ids[R.i]);if(c&&!c.deleted&&(R.all||!c.checked))return c;R.i++}return null}
-function rvWhy(c){if(!(c.review&&!c.checked))return c.checked?'נבדקה כבר':`הקריאות הסכימו (${Math.round((c.conf||0)*100)}%)`;if(c.claude_diff)return'Claude קרא אחרת ממה שהמנועים קראו';if(c.filtered)return'הוצאה ממנה שורה (שפה אחרת / בלי מילים)';
+function rvWhy(c){if(c.deep==='add'&&c.review&&!c.checked)return'הסריקה פספסה אותה - הבדיקה העמוקה הוסיפה';if(c.deep==='time'&&c.review&&!c.checked)return'הטקסט נשאר על המסך אחרי הסוף - הבדיקה העמוקה האריכה';if(!(c.review&&!c.checked))return c.checked?'נבדקה כבר':`הקריאות הסכימו (${Math.round((c.conf||0)*100)}%)`;if(c.claude_diff)return'Claude קרא אחרת ממה שהמנועים קראו';if(c.filtered)return'הוצאה ממנה שורה (שפה אחרת / בלי מילים)';
   if((S.unk[c.id]||[]).length)return'הקריאות לא הסכימו, ויש מילה שלא במילון';return`הקריאות לא הסכימו (הסכמה ${Math.round((c.conf||0)*100)}%)`}
 function rvAlts(c){const cur=toks(c.text||'');const at={};
   for(const k of c.cands||[]){if(!k.text||k.text===c.text)continue;const B=toks(k.text);
