@@ -1,6 +1,6 @@
 """Video -> cues: where the subtitles are, when each one starts and ends (every frame), what it says
 (engines voting), how it looks (italic, colour, top/bottom)."""
-import os, re, shutil, threading, time
+import os, re, bisect, shutil, threading, time
 import numpy as np, cv2
 from . import words, vio, scan, ocr, vote, style, project, ckpt
 
@@ -692,24 +692,32 @@ def tidy(cues, removed, log=print, fps=25.0):
       marked for review ('odd_colour') - only marked, coloured lines can be real subtitles (songs, signs read out)."""
     live = [c for c in cues if not c.get("deleted")]
     gone = set()
-    # rolling credits: text moving up the screen is cut by the scan into many short pieces, back to back - 156
-    # "cues" of ~0.4 s each at the end of Passover Fever (Hebrew credits read as "un7x 7DユN"). A run of 8+ cues
-    # in one place, each under 0.6 s, each starting <= 0.2 s after the one before, is credits: out, into
-    # 'removed' (restorable from the report). Dialogue is not cut that fast 8 times in a row.
-    short, near = 0.6 * fps, 0.2 * fps
+    # rolling credits: text moving up the screen is read as a crowd of short garbled "cues" - 156 of them in the
+    # last 3 minutes of Passover Fever (Hebrew credits read as "un7x 7DユN", "ハウT NDN"). A cue is garbled when it
+    # has Greek/kana/CJK letters, few real words (< half) or a low agreement (< 0.7). Where, within 15 s either
+    # side, 10+ cues stand and 70%+ of them are garbled, they are credits - the real lines among them too (the
+    # title card, "Subtitles: ...") - and garbled cues right after (each within 30 s of the last) as well. Out,
+    # into 'removed' (restorable from the report). Bonjour Monsieur Shlomi: none.
+    odd = re.compile(r"[\u0370-\u03ff\u3040-\u30ff\u4e00-\u9fff]")
+
+    def garbled(c):
+        r = words.ratio(c["text"])
+        return bool(odd.search(c["text"])) or r is None or r < 0.5 or c.get("conf", 1.0) < 0.7
+    W = int(15 * fps)
     for pos in {c.get("pos", "bottom") for c in live}:
         row = sorted([c for c in live if c.get("pos", "bottom") == pos], key=lambda c: c["a"])
-        run = []
-        for c in row + [None]:
-            if c is not None and c["b"] - c["a"] + 1 <= short and (not run or c["a"] - run[-1]["b"] - 1 <= near):
-                run.append(c); continue
-            if len(run) >= 8:
-                gone.update(id(x) for x in run)
-            run = [c] if c is not None and c["b"] - c["a"] + 1 <= short else []
+        A = [c["a"] for c in row]; bad = [garbled(c) for c in row]
+        last = None
+        for i, c in enumerate(row):
+            lo, hi = bisect.bisect_left(A, c["a"] - W), bisect.bisect_right(A, c["a"] + W)
+            if hi - lo >= 10 and sum(bad[lo:hi]) >= 0.7 * (hi - lo):
+                gone.add(id(c)); last = c["b"]
+            elif last is not None and bad[i] and c["a"] - last <= 2 * W:
+                gone.add(id(c)); last = c["b"]
     if gone:
         removed += [_gone(c, "credits") for c in live if id(c) in gone]
         cues[:] = [c for c in cues if id(c) not in gone]
-        log(f"{len(gone)} קטעים של כתוביות סיום נגללות הוסרו")
+        log(f"{len(gone)} קטעים של כתוביות סיום / פתיחה נגללות הוסרו")
         live = [c for c in cues if not c.get("deleted")]
         gone = set()
     # the same subtitle cut in two: the same text, the same place, <= 3 frames apart (after the deep check read the
