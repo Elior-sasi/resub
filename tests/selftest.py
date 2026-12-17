@@ -194,6 +194,14 @@ from rs import missed as _ms0
 _fr, _ = _ms0.samples(400, [{"a": 0, "b": 120}, {"a": 132, "b": 300}], 25)
 if not any(121 <= f <= 131 for f in _fr):
     bad.append(f"deep check samples skip a short gap: {[f for f in _fr if 100 <= f <= 160]}")
+# rolling credits (many short pieces back to back) go; short dialogue does not
+_rc = [{"id": 100 + k, "a": 1000 + k * 11, "b": 1000 + k * 11 + 9, "pos": "bottom", "text": f"junk {k}"} for k in range(12)]
+_dl = [{"id": 1, "a": 100, "b": 112, "pos": "bottom", "text": "Yes."}, {"id": 2, "a": 115, "b": 128, "pos": "bottom", "text": "No."},
+       {"id": 3, "a": 130, "b": 200, "pos": "bottom", "text": "Then why?"}]
+_cs2 = _dl + _rc; _rm2 = []
+pipeline.tidy(_cs2, _rm2, log=lambda *a: None, fps=25)
+if [c["id"] for c in _cs2] != [1, 2, 3] or len([r for r in _rm2 if r["why"] == "credits"]) != 12:
+    bad.append(f"rolling credits: {[c['id'] for c in _cs2]} {[r['why'] for r in _rm2]}")
 # the gap of a cue cut in two is read with nothing painted over (white letters on a white shirt look like a sign)
 from rs import missed as _ms1, vio as _vio1
 _orig_rf = _vio1.run_from

@@ -644,7 +644,7 @@ def run(d, s, log=print, prog=_noop, stage=_noop, live=None, resume=True):
                 c_["start"], c_["end"] = tm_(c_["a"], c_["b"])
             for m_ in missed_spans:
                 m_["start"], m_["end"] = tm_(m_["a"], m_["b"])
-        tidy(cues, removed, log)
+        tidy(cues, removed, log, info["fps_num"] / info["fps_den"])
         tm_ = project.timing(d)
         for c_ in cues:
             c_["start"], c_["end"] = tm_(c_["a"], c_["b"])
@@ -683,7 +683,7 @@ def run(d, s, log=print, prog=_noop, stage=_noop, live=None, resume=True):
     return data
 
 
-def tidy(cues, removed, log=print):
+def tidy(cues, removed, log=print, fps=25.0):
     """Last sorting before Claude:
     - a cue lying inside another (same place on screen, its frames within the other's) whose words are all in
       the other is a piece of it ("You're gonna wake" inside "You're gonna wake up my brain!" at 01:12:52, a
@@ -692,6 +692,26 @@ def tidy(cues, removed, log=print):
       marked for review ('odd_colour') - only marked, coloured lines can be real subtitles (songs, signs read out)."""
     live = [c for c in cues if not c.get("deleted")]
     gone = set()
+    # rolling credits: text moving up the screen is cut by the scan into many short pieces, back to back - 156
+    # "cues" of ~0.4 s each at the end of Passover Fever (Hebrew credits read as "un7x 7DユN"). A run of 8+ cues
+    # in one place, each under 0.6 s, each starting <= 0.2 s after the one before, is credits: out, into
+    # 'removed' (restorable from the report). Dialogue is not cut that fast 8 times in a row.
+    short, near = 0.6 * fps, 0.2 * fps
+    for pos in {c.get("pos", "bottom") for c in live}:
+        row = sorted([c for c in live if c.get("pos", "bottom") == pos], key=lambda c: c["a"])
+        run = []
+        for c in row + [None]:
+            if c is not None and c["b"] - c["a"] + 1 <= short and (not run or c["a"] - run[-1]["b"] - 1 <= near):
+                run.append(c); continue
+            if len(run) >= 8:
+                gone.update(id(x) for x in run)
+            run = [c] if c is not None and c["b"] - c["a"] + 1 <= short else []
+    if gone:
+        removed += [_gone(c, "credits") for c in live if id(c) in gone]
+        cues[:] = [c for c in cues if id(c) not in gone]
+        log(f"{len(gone)} קטעים של כתוביות סיום נגללות הוסרו")
+        live = [c for c in cues if not c.get("deleted")]
+        gone = set()
     # the same subtitle cut in two: the same text, the same place, <= 3 frames apart (after the deep check read the
     # gap and lengthened the first up to the second) - one cue. "Which one, Abir or Adir?" at 00:44:15 of Bonjour
     # Monsieur Shlomi went off for 11 frames over a white shirt and came back as a second cue (2026-12-16).

@@ -890,7 +890,7 @@ function tmFix(){const minS=+$('#tm-min').value||0.7,gap=+$('#tm-gap').value||2;
 function tmMark(){const ids=new Set([...S.tm.short,...S.tm.touch].map(c=>c.id));S.tmIds=ids;$('#d-tm').close();setFilter('tm');say(`${ids.size} כתוביות ברשימה - תזמון לבדיקה`)}
 
 // ---- the end report: what was found, what was taken out (and can come back)
-const WHY={graphic:'שלט / מסך / קרדיט',plate:'לוחית / מספר',lang:'שפה אחרת',sign:'מילה על שלט / לוגו',junk:'זבל מהתמונה',joined:'אוחדה עם אותה כתובית שנחתכה לשתיים',inner:'חלק מכתובית אחרת'};
+const WHY={graphic:'שלט / מסך / קרדיט',plate:'לוחית / מספר',lang:'שפה אחרת',sign:'מילה על שלט / לוגו',junk:'זבל מהתמונה',credits:'כתוביות סיום נגללות',joined:'אוחדה עם אותה כתובית שנחתכה לשתיים',inner:'חלק מכתובית אחרת'};
 function openReport(){if(!S.proj)return;const L=live();const rv=L.filter(c=>c.review&&!c.checked).length,unk=L.filter(c=>(S.unk[c.id]||[]).length).length,
   filt=L.filter(c=>c.filtered).length,rm=S.removed.length,tm=tmFind(0.7,2);
   const ul=$('#rp-rows');ul.replaceChildren();
