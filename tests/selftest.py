@@ -197,7 +197,7 @@ if not any(121 <= f <= 131 for f in _fr):
 # the gap of a cue cut in two is read with nothing painted over (white letters on a white shirt look like a sign)
 from rs import missed as _ms1, vio as _vio1
 _orig_rf = _vio1.run_from
-_vio1.run_from = lambda path, f, n, info: ((f + k, None) for k in range(int(n)))
+_vio1.run_from = lambda path, f, n, info: ((f + k, None) for k in range(int(n)))  # no picture: the reader decides
 _calls = []
 def _ta(fr, r, y0, y1, raw=False):
     _calls.append(raw)
@@ -210,6 +210,19 @@ _br = _ms1.bridge([], _cb, "x.mp4", 25, {"b": ({"id": "b", "pos": "bottom"}, 0, 
 _vio1.run_from = _orig_rf
 if len(_br) != 1 or _br[0]["cue"] != 1 or _br[0]["fix_b"] != 129 or not all(_calls):
     bad.append(f"bridge: {_br} {_calls}")
+# ... and by the letters' pixels alone: the same white fill in the gap (the reader reads nothing there)
+import numpy as _np1
+_pic = _np1.zeros((20, 60, 3), _np1.uint8); _pic[8:12, 10:50] = 250
+_vio1.run_from = lambda path, f, n, info: ((f + k, _pic) for k in range(int(n)))
+_br2 = _ms1.bridge([], _cb, "x.mp4", 25, {"b": ({"id": "b", "pos": "bottom", "v_fill": 240}, 0, 20)}, [{"id": "b", "pos": "bottom"}],
+                   lambda fr, r, y0, y1, raw=False: ("", None), log=lambda *a: None, info={})
+_pic2 = _np1.zeros((20, 60, 3), _np1.uint8)     # gap empty: no join
+_vio1.run_from = lambda path, f, n, info: ((f + k, _pic if f + k in (119, 131) else _pic2) for k in range(int(n)))
+_br3 = _ms1.bridge([], _cb, "x.mp4", 25, {"b": ({"id": "b", "pos": "bottom", "v_fill": 240}, 0, 20)}, [{"id": "b", "pos": "bottom"}],
+                   lambda fr, r, y0, y1, raw=False: ("", None), log=lambda *a: None, info={})
+_vio1.run_from = _orig_rf
+if len(_br2) != 1 or _br3:
+    bad.append(f"bridge by pixels: {_br2} / empty gap {_br3}")
 # English as subtitles write it
 for _a, _b in (("You re late", "You're late"), ("I don t know", "I don't know"), ("Il ask you", "I'll ask you"),
                ("-l heard.", "- I heard."), ("I feel ill", "I feel ill"), ("What s up?", "What's up?")):

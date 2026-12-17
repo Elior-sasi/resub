@@ -214,14 +214,33 @@ def bridge(spans, cues, video, fps, bands, regs, text_at, log=print, info=None, 
                     vote.sim(vote.key(c["text"]), vote.key(nx["text"])) < 0.92:
                 continue
             mids = sorted({c["b"] + 1 + gap // 4, c["b"] + 1 + gap // 2, c["b"] + 1 + (3 * gap) // 4})
-            seen = []
-            for f, fr in vio.run_from(video, mids[0], mids[-1] - mids[0] + 1, info):
+            # 1) the letters themselves: the subtitle's fill pixels in the gap match the last frame of the first cue
+            #    and the first frame of the second (IoU >= 0.6) - no reader needed (Paddle read nothing there in the
+            #    second run either; the fill stayed: IoU 0.96-0.97 across the 11 frames, 0.0 to the cue before)
+            # 2) else the reader, with nothing painted over
+            masks, reads = {}, []
+            lo = max(150, int(r.get("v_fill", 235)) - 10)   # all three channels that bright: the fill, not a
+                                                              # white shirt (max-channel caught 37% of the band)
+            for f, fr in vio.run_from(video, c["b"], nx["a"] - c["b"] + 1, info):
+                if f in (c["b"], nx["a"]) or f in mids:
+                    g = fr[y0:y1].min(axis=2) if fr is not None and fr.ndim == 3 else (fr[y0:y1] if fr is not None else None)
+                    masks[f] = None if g is None else g >= lo
                 if f in mids:
                     t, _ = text_at(fr, r, y0, y1, raw=True)
-                    seen.append(bool(t) and vote.sim(vote.key(t), vote.key(c["text"])) >= 0.8)
+                    reads.append(bool(t) and vote.sim(vote.key(t), vote.key(c["text"])) >= 0.8)
                     if shown is not None:
                         shown(f, fr)
-            if seen and all(seen):
+
+            def iou(p, q):
+                if p is None or q is None:
+                    return 0.0
+                u = int((p | q).sum())
+                return (int((p & q).sum()) / u) if u else 0.0
+            a0, b0 = masks.get(c["b"]), masks.get(nx["a"])
+            area = a0.size if a0 is not None else 1
+            same = a0 is not None and b0 is not None and 50 <= int(a0.sum()) <= 0.25 * area and \
+                iou(a0, b0) >= 0.6 and all(iou(a0, masks.get(f)) >= 0.6 and iou(masks.get(f), b0) >= 0.6 for f in mids)
+            if same or (reads and all(reads)):
                 out.append({"a": c["b"] + 1, "b": nx["a"] - 1, "text": c["text"], "why": "time", "r": r["id"],
                             "pos": pos, "cue": c["id"], "fix_a": c["a"], "fix_b": nx["a"] - 2})
                 if found:
