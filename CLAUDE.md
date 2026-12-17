@@ -32,7 +32,7 @@ Pipeline (rs/pipeline.py):
    answers (cues get '_cl', not sent again), and after each step; a finished run deletes it. The key is the video
    (path, size, mtime) + the settings that change results (not Claude's) + range + hand-drawn regions: other settings
    = start over. Opening a project with one asks (ask() with two choices: go on / start over; also on Ctrl+Enter);
-   the queue resumes by itself. The scan itself is not resumed (redone, ~15 min). Cancelled is re-raised from the
+   the queue resumes by itself; a run resumed after the reading shows the cues made before the stop at once (Live.show), and the page pulls live cues in the queue too (pullLive was run-only). The scan itself is not resumed (redone, ~15 min). Cancelled is re-raised from the
    deep check / Claude steps (it was swallowed as "skipped"). Why: the PC restarted at the deep check, 2026-12-16.
 5. Same text back to back (picture moving behind) is merged; italic from stroke slant (style.italic), fill colour, top = {\an8}.
 

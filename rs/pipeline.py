@@ -297,6 +297,17 @@ class Live:
                  review=item["conf"] < 0.8, checked=False, live=True)
         self.box["cues"].append(c)
 
+    def show(self, cues):
+        """A run that goes on after a stop: the cues made before it are shown again (they were read in the
+        stopped run - with none sent the list said "no cues yet" until the end)."""
+        if self.box is None:
+            return
+        fps = self.info["fps_num"] / self.info["fps_den"]
+        self.box["cues"] = [dict({k: v for k, v in c.items() if k not in ("cands", "raw")}, live=True,
+                                 seg=(c.get("segs") or [c["id"]])[0],
+                                 start=round(c["a"] / fps, 3), end=round((c["b"] + 1) / fps, 3))
+                            for c in cues if not c.get("deleted")]
+
 
 # ------------------------------------------------------------------ run
 def run(d, s, log=print, prog=_noop, stage=_noop, live=None, resume=True):
@@ -591,6 +602,8 @@ def run(d, s, log=print, prog=_noop, stage=_noop, live=None, resume=True):
     else:
         removed = []
         cues = build(segs, regs, info, lang, d, s, removed)
+    if at >= 2:                                  # read before the stop: show them now, not at the end
+        L.show(cues)
     if at < 3:
         try:                                     # print-check: the subtitles' own typeface decides close calls
             from . import render

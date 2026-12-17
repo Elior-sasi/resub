@@ -1136,7 +1136,7 @@ async function poll(){let s;try{s=await api('/api/status?f='+(document.hasFocus(
   if(s.log.length!==lastLog){lastLog=s.log.length;if($('#d-log').open)renderLog(s.log)}S.log=s.log;
   const px=s.proxy;$('#pxnote').textContent=px&&px.state==='running'?`מכין את הווידאו לניגון ${Math.round((px.progress||0)*100)}%`:px&&px.state==='error'?'הכנת הווידאו לניגון נכשלה - אפשר לעבור פריים-פריים':'';
   if(px&&px.state==='done'&&S.proj&&!S.playable){const d=await api('/api/project');if(d.playable)setPlayable(true)}
-  if(s.proj!==S.proj){if(s.proj)await reload();else if(S.proj)await reload()}
+  if(s.proj!==S.proj){S.liveN=0;S.liveOrig={};if(s.proj)await reload();else if(S.proj)await reload()}
   if($('#d-queue').open)renderQueue(s.queue);S.queue=s.queue;renderQCard(s);
   $('#upd-badge').hidden=!s.update;
   if(was&&!s.running&&s.done_n!==S.lastDone){S.lastDone=s.done_n;
@@ -1158,7 +1158,8 @@ function showLive(s){const L=s.live||{},fig=$('#busy-live');const on=s.running&&
   else if(L.phase==='read'){cnt.innerHTML=`קורא את הטקסט: כתובית <bdi dir="ltr">${fmt(L.done)}</bdi> מתוך <bdi dir="ltr">${fmt(L.n)}</bdi>`;
     sub.textContent=`${fmt(L.ncues)} כתוביות מוכנות - אפשר כבר לבדוק אותן`}
   $('#busy-stg').hidden=!!cnt.textContent}
-async function pullLive(s){if(!(s.running&&s.job==='run')||!S.proj)return;const L=s.live||{};if(!L.ncues||L.ncues<=S.liveN)return;
+/* the queue too: its film is the open one (it showed no cues at all) */
+async function pullLive(s){if(!(s.running&&(s.job==='run'||s.job==='queue'))||!S.proj)return;const L=s.live||{};if((L.ncues||0)<S.liveN)S.liveN=0;if(!L.ncues||L.ncues<=S.liveN)return;
   const r=await api('/api/live_cues?since='+S.liveN);if(!r.cues||!r.cues.length)return;
   if(S.liveN===0){S.cues=[];S.sel=null;S.undo=[];S.redo=[];say('הזיהוי רץ - אפשר כבר לבדוק את הכתוביות שנמצאו. תיקונים יישמרו בסוף.')}
   for(const c of r.cues){S.liveOrig[c.seg]=JSON.parse(JSON.stringify(c));S.cues.push(c)}S.liveN+=r.cues.length;sortCues();
