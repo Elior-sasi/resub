@@ -359,6 +359,8 @@ textarea.lie{display:block;width:100%;min-height:56px;background:#141414;border:
 .lanelab{position:absolute;left:4px;font-size:.8em;color:var(--mut);pointer-events:none}
 .qlist .qm{color:var(--mut);font-size:.9em}
 /* the queue on the main screen: in the run panel while it runs (which film now, what waits), counts on its button */
+#ask-t{white-space:pre-line;overflow-wrap:anywhere}
+.rvwhy{background:color-mix(in srgb,var(--warn,#e0b040) 14%,transparent);border-inline-start:3px solid var(--warn,#e0b040);padding:6px 10px;border-radius:6px;margin:6px 0;line-height:1.6}
 #busy-queue{list-style:none;margin:6px 0;padding:0;max-height:22vh;overflow:auto;font-size:.95em}
 #busy-queue li{display:flex;gap:8px;align-items:center;padding:4px 6px;border-radius:8px}
 #busy-queue li .n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;unicode-bidi:plaintext}
@@ -899,7 +901,10 @@ function openReport(){if(!S.proj)return;const L=live();const rv=L.filter(c=>c.re
   row(L.length,'כתוביות',null);row(rv,'לבדיקה (הקריאות לא הסכימו)','מצב בדיקה',()=>openReview());
   row(unk,'עם מילה שלא במילון','הצג',()=>setFilter('unk'));row(filt,'שהוצאה מהן שורה (שפה אחרת / בלי מילים)','הצג',()=>setFilter('filt'));
   row(L.filter(c=>c.claude_fix).length,'ש-Claude תיקן','הצג',()=>setFilter('cfix'));row(L.filter(c=>c.claude_diff&&c.review&&!c.checked).length,'ש-Claude קרא אחרת - לבדיקה','הצג',()=>{setFilter('rv');S.sel=null;markNext()});
-  opt(L.filter(c=>c.claude_scene&&!c.checked).length,'ש-Claude חושב שהן לא כתוביות (שלט / לוגו / קרדיט)','מצב בדיקה',()=>openReview());opt(L.filter(c=>c.odd_colour&&!c.checked).length,'בצבע אחר מרוב הכתוביות','מצב בדיקה',()=>openReview());opt(L.filter(c=>c.deep==='add').length,'שהבדיקה העמוקה הוסיפה (הסריקה פספסה)','מצב בדיקה',()=>openReview());opt(L.filter(c=>c.deep==='time').length,'שהבדיקה העמוקה האריכה','מצב בדיקה',()=>openReview());row(tm.short.length+tm.touch.length,'עם תזמון לבדיקה','בדיקת תזמון',openTiming);row(rm,'שהוסרו - לא כתוביות','הצג',openRemoved);
+  {/* Claude's "not a subtitle": look at them, or keep them all as they are with one click (they come out of review, nothing is deleted) */
+   const sc=L.filter(c=>c.claude_scene&&!c.checked);if(sc.length)ul.append(el('li',{},el('b',{text:fmt(sc.length)}),el('span',{text:' ש-Claude חושב שהן לא כתוביות (שלט / לוגו / קרדיט)'}),
+     el('button',{class:'qbtn',text:'מצב בדיקה',onclick:()=>{$('#d-report').close();openReview()}}),
+     el('button',{class:'qbtn',text:'אשר את כולן','aria-label':`אשר את כל ${sc.length} הכתוביות ש-Claude חשב שאינן כתוביות - הן יישארו בקובץ`,onclick:()=>{oneShot(()=>{for(const c of sc){c.checked=true;c.review=false}});renderList();renderTimeline();renderInsp();say(`${sc.length} כתוביות אושרו ונשארות בקובץ`);openReport()}})))}opt(L.filter(c=>c.odd_colour&&!c.checked).length,'בצבע אחר מרוב הכתוביות','מצב בדיקה',()=>openReview());opt(L.filter(c=>c.deep==='add').length,'שהבדיקה העמוקה הוסיפה (הסריקה פספסה)','מצב בדיקה',()=>openReview());opt(L.filter(c=>c.deep==='time').length,'שהבדיקה העמוקה האריכה','מצב בדיקה',()=>openReview());row(tm.short.length+tm.touch.length,'עם תזמון לבדיקה','בדיקת תזמון',openTiming);row(rm,'שהוסרו - לא כתוביות','הצג',openRemoved);
   {const mt=(S.missed||[]).filter(m=>m.why!=='speech').length,ms=(S.missed||[]).filter(m=>m.why==='speech').length;
    row(mt,'מקומות שאולי פוספס בהם טקסט (בדיקה עמוקה)','הצג',()=>openMissed('text'));row(ms,'מקומות עם דיבור בלי כתובית','הצג',()=>openMissed('speech'))}
   openDlg('#d-report')}
@@ -948,6 +953,13 @@ function renderInsp(){const box=$('#ec');box.replaceChildren();$('#insp-name').t
     el('span',{class:'unit',text:`הסכמה ${Math.round((c.conf||0)*100)}%`}),el('span',{class:'sp'}),
     el('label',{class:'chk'},el('input',{type:'checkbox',id:'i-chk',checked:!!c.checked,onchange:e=>oneShot(()=>{c.checked=e.target.checked;if(c.checked)c.review=false}) ||renderList()}),'נבדק'));
   box.append(bar);
+  /* why it is marked: a cue can be "sure" in its reading and still wait for you - Claude read it surely but thinks it is
+     a credit or a sign. Without this line the panel showed "sure" next to "for review" and no reason (2026-12-17). */
+  if(c.review&&!c.checked){const why=el('p',{class:'note rvwhy',role:'note'},el('b',{text:'למה לבדיקה: '}),el('span',{text:rvWhy(c)}));
+    if(c.claude_scene)why.append(el('span',{text:'. הקריאה עצמה בטוחה - השאלה היא רק אם זו כתובית. '}),
+      el('button',{class:'mini',text:'זו כתובית - אשר',onclick:()=>{oneShot(()=>{c.checked=true;c.review=false});renderList();renderInsp()}}),' ',
+      el('button',{class:'mini',text:'לא כתובית - הסר',onclick:()=>notSub()}));
+    box.append(why)}
   if(c.img)box.append(el('div',{class:'cropbox'},el('img',{src:`/api/crop?img=${encodeURIComponent(c.img)}&d=${encodeURIComponent(S.proj)}&v=${S.made||0}`,alt:'התמונה של הכתובית מהווידאו'})));
   const ta=el('textarea',{class:'cue',id:'i-text','aria-label':'הטקסט של הכתובית',dir:'auto',spellcheck:'false'});ta.value=c.text||'';
   ta.addEventListener('focus',()=>{beginEdit();ta.dataset.was=c.text||''});ta.addEventListener('blur',()=>{endEdit();renderList();if(ta.dataset.was!==(c.text||''))fixAllOffer(ta.dataset.was,c.text,c.id,$('#app'))});
@@ -1134,7 +1146,14 @@ async function run(){if(!S.proj)return;let resume=false;const R=S.data&&S.data.r
   S.cues=[];S.missed=[];S.removed=[];S.sel=null;S.undo=[];S.redo=[];renderAll()}
 async function reocr(ids){if(S.running)return say('אפשר לקרוא שוב אחרי שהזיהוי מסתיים',true);await flush();const r=await api('/api/run',{job:'reocr',ids});if(!r.ok)say(r.error||'לא התחיל',true)}
 async function askClaude(ids){if(S.running)return say('אפשר אחרי שהעבודה הנוכחית מסתיימת',true);await flush();const r=await api('/api/run',{job:'claude',ids});if(!r.ok)say(r.error||'לא התחיל',true)}
-async function exportSrt(ask,fmt){if(!S.proj)return;await flush();const r=await api('/api/export',{ask,fmt:fmt||'srt'});if(r.ok)say('נשמר: '+r.path);else if(r.error)say(r.error,true)}
+/* the export used to report only in the status line at the bottom - the file was written next to the video but it
+   looked as if nothing happened ("ייצוא SRT לא פועל", 2026-12-17). Now a dialog says where it went and can show it. */
+async function exportSrt(askPath,fmt){if(!S.proj)return;await flush();let r;
+  try{r=await api('/api/export',{ask:askPath,fmt:fmt||'srt'})}catch(e){r={error:'הייצוא נכשל: '+e}}
+  if(r&&r.ok){say('נשמר: '+r.path);const name=r.path.split(/[\\/]/).pop();/* \u2066..\u2069 keeps a Windows path left to right inside the Hebrew line */
+    if(await ask('הקובץ נשמר',`${name}\n${r.n!=null?fmt_n(r.n)+' כתוביות\n':''}בתיקייה: \u2066${r.path.slice(0,r.path.length-name.length)}\u2069`,'הצג בתיקייה','סגור'))api('/api/reveal',{path:r.path})}
+  else if(r&&r.error){say(r.error,true);ask('הייצוא נכשל',r.error,'סגור')}}
+function fmt_n(n){return Number(n).toLocaleString('he-IL')}
 const JOBN={claude:'Claude בודק',run:'זיהוי כתוביות',reocr:'קריאה חוזרת',queue:'תור עבודה',update:'עדכון'};
 let lastLog=0;
 async function poll(){let s;try{s=await api('/api/status?f='+(document.hasFocus()&&!document.hidden?1:0))}catch(e){return}

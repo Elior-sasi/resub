@@ -649,7 +649,8 @@ class H(BaseHTTPRequestHandler):
             else:
                 srt.write(path, project.retime(d, cues), tags=s["tags"], colour=s["colour"], rtl_marks=s["rtl_marks"])
             log("נשמר: " + path)
-            return self._send(200, {"ok": True, "path": path})
+            n = sum(1 for c in cues if not c.get("deleted") and (c.get("text") or "").strip())
+            return self._send(200, {"ok": True, "path": path, "n": n})
         if u.path == "/api/log":                      # errors in the window, so a hang leaves a trace
             log("חלון: " + str(b.get("msg", ""))[:800])
             return self._send(200, {"ok": True})
