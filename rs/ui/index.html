@@ -1058,7 +1058,14 @@ const PLAY='<path d="M7 4v16l13-8z"/>',PAUSE='<path d="M6 4h4v16H6zm8 0h4v16h-4z
 function playIcon(p){$('#playico').innerHTML=p?PAUSE:PLAY;$('#t-play').setAttribute('aria-label',p?'עצור (רווח)':'נגן (רווח)')}
 function play(){if(!S.proj)return;if(!S.playable)return say('הווידאו עוד מוכן לניגון - בינתיים אפשר לעבור פריים-פריים',true);if(S.shuttle){stopShuttle();return}
   if(vid.paused){vid.playbackRate=1;vid.play()}else vid.pause()}
-vid.addEventListener('play',()=>{playIcon(true);requestAnimationFrame(loop)});vid.addEventListener('pause',()=>{playIcon(false);S.frame=clamp(Math.floor(vid.currentTime*S.fps+1e-3),0,S.n-1);updTime()});
+/* while playing, the frame on screen comes from requestVideoFrameCallback (the time of the picture actually shown);
+   currentTime read in requestAnimationFrame runs behind the picture, and a cue's text came up after its subtitle
+   was already in the video. rAF stays the fallback for a WebView without it. */
+const RVFC='requestVideoFrameCallback' in HTMLVideoElement.prototype;
+function onVFrame(now,md){if(vid.paused)return;S.frame=clamp(Math.round(md.mediaTime*S.fps),0,S.n-1);
+  if(S.loop&&S.sel!=null){const c=cue(S.sel);if(c&&S.frame>c.b){vid.currentTime=(c.a+0.5)/S.fps}}
+  updTime();follow();vid.requestVideoFrameCallback(onVFrame)}
+vid.addEventListener('play',()=>{playIcon(true);if(RVFC)vid.requestVideoFrameCallback(onVFrame);else requestAnimationFrame(loop)});vid.addEventListener('pause',()=>{playIcon(false);S.frame=clamp(Math.floor(vid.currentTime*S.fps+1e-3),0,S.n-1);updTime()});
 function loop(){if(vid.paused)return;S.frame=clamp(Math.floor(vid.currentTime*S.fps+1e-3),0,S.n-1);
   if(S.loop&&S.sel!=null){const c=cue(S.sel);if(c&&S.frame>c.b){vid.currentTime=(c.a+0.5)/S.fps}}
   updTime();follow();requestAnimationFrame(loop)}
