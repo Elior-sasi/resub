@@ -191,6 +191,46 @@ def settle(spans, cues, video, W, H, fps, n, bands, text_at, log=print, info=Non
     return out
 
 
+def bridge(spans, cues, video, fps, bands, regs, text_at, log=print, info=None, shown=None, found=None):
+    """The same subtitle cut in two: two neighbouring cues (same place) with the same text and a gap of 4 frames to
+    2 s between them. The gap's frames are read with nothing painted over - white letters over a white shirt look
+    like dark print on a light sign to strip_graphics, which is why the scan and the deep check both lost them
+    ("Which one, Abir or Adir?" at 00:44:15 of Bonjour Monsieur Shlomi, 11 frames). When the middle of the gap shows
+    the same text, the first cue is lengthened up to the second ('time'); pipeline.tidy then joins them."""
+    out = []
+    done = {s.get("cue") for s in spans if s.get("why") == "time"}
+    by_pos = {}
+    for c in sorted(cues, key=lambda c: c["a"]):
+        by_pos.setdefault(c.get("pos", "bottom"), []).append(c)
+    reg_of = {r.get("pos", "bottom"): r["id"] for r in regs}
+    for pos, row in by_pos.items():
+        band = bands.get(reg_of.get(pos))
+        if band is None:
+            continue
+        r, y0, y1 = band
+        for c, nx in zip(row, row[1:]):
+            gap = nx["a"] - c["b"] - 1
+            if not (3 < gap <= 2 * fps) or c["id"] in done or not vote.key(c["text"]) or \
+                    vote.sim(vote.key(c["text"]), vote.key(nx["text"])) < 0.92:
+                continue
+            mids = sorted({c["b"] + 1 + gap // 4, c["b"] + 1 + gap // 2, c["b"] + 1 + (3 * gap) // 4})
+            seen = []
+            for f, fr in vio.run_from(video, mids[0], mids[-1] - mids[0] + 1, info):
+                if f in mids:
+                    t, _ = text_at(fr, r, y0, y1, raw=True)
+                    seen.append(bool(t) and vote.sim(vote.key(t), vote.key(c["text"])) >= 0.8)
+                    if shown is not None:
+                        shown(f, fr)
+            if seen and all(seen):
+                out.append({"a": c["b"] + 1, "b": nx["a"] - 1, "text": c["text"], "why": "time", "r": r["id"],
+                            "pos": pos, "cue": c["id"], "fix_a": c["a"], "fix_b": nx["a"] - 2})
+                if found:
+                    found(c["b"] + 1, c["text"], "time")
+    if out:
+        log(f"בדיקה עמוקה: {len(out)} כתוביות שנחתכו לשתיים יאוחדו")
+    return out
+
+
 def check(video, info, regs, cues, d, eng, strip=None, inks=None, lang="auto", log=print, prog=None, rng=None,
           stop=None, n=None, show=None, state=None, save=None):
     """state/save: resume a check that stopped - state {"i": frames read, "hits": found so far}; save(state) is
@@ -237,14 +277,15 @@ def check(video, info, regs, cues, d, eng, strip=None, inks=None, lang="auto", l
             finds.append({"f": f, "text": text, "why": why})
             show.set(deep_finds=finds[-40:], deep_n=len(finds))
 
-    def text_at(fr, r, y0, y1):
-        """The subtitle-like text in one band of one frame ("" when none) and the band picture."""
+    def text_at(fr, r, y0, y1, raw=False):
+        """The subtitle-like text in one band of one frame ("" when none) and the band picture.
+        raw: nothing painted over as 'not a subtitle' (see bridge())."""
         crop = np.ascontiguousarray(fr[y0:y1])
         lines = eng.read(crop)
         if not lines:
             return "", crop
         th = r["text_h"] * H
-        if strip is not None and inks is not None:
+        if strip is not None and inks is not None and not raw:
             cleaned, nd, only = strip(crop, inks(r, th), lines, cx=W / 2, W=W)
             if only:
                 return "", crop
@@ -301,6 +342,8 @@ def check(video, info, regs, cues, d, eng, strip=None, inks=None, lang="auto", l
                       "cue": h["cue"], "_crop": h["crop"]})
     spans = settle(spans, live, video, W, H, fps, n, {r["id"]: (r, y0, y1) for r, y0, y1 in bands}, text_at, log,
                    info=dict(info, width=W, height=H, fps=fps), shown=shown, found=found)
+    spans += bridge(spans, live, video, fps, {r["id"]: (r, y0, y1) for r, y0, y1 in bands}, regs, text_at, log,
+                    info=dict(info, width=W, height=H, fps=fps), shown=shown, found=found)
     # the sound: someone speaks and no cue, no text found either
     taken = np.zeros(n, bool)
     for s in spans:

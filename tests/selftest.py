@@ -194,6 +194,22 @@ from rs import missed as _ms0
 _fr, _ = _ms0.samples(400, [{"a": 0, "b": 120}, {"a": 132, "b": 300}], 25)
 if not any(121 <= f <= 131 for f in _fr):
     bad.append(f"deep check samples skip a short gap: {[f for f in _fr if 100 <= f <= 160]}")
+# the gap of a cue cut in two is read with nothing painted over (white letters on a white shirt look like a sign)
+from rs import missed as _ms1, vio as _vio1
+_orig_rf = _vio1.run_from
+_vio1.run_from = lambda path, f, n, info: ((f + k, None) for k in range(int(n)))
+_calls = []
+def _ta(fr, r, y0, y1, raw=False):
+    _calls.append(raw)
+    return ("Which one, Abir or Adir?" if raw else ""), None
+_cb = [{"id": 1, "a": 100, "b": 119, "pos": "bottom", "text": "Which one, Abir or Adir?"},
+       {"id": 2, "a": 131, "b": 177, "pos": "bottom", "text": "Which one, Abir or Adir?"},
+       {"id": 3, "a": 182, "b": 240, "pos": "bottom", "text": "Doesn't matter."}]
+_br = _ms1.bridge([], _cb, "x.mp4", 25, {"b": ({"id": "b", "pos": "bottom"}, 0, 10)}, [{"id": "b", "pos": "bottom"}], _ta,
+                  log=lambda *a: None, info={})
+_vio1.run_from = _orig_rf
+if len(_br) != 1 or _br[0]["cue"] != 1 or _br[0]["fix_b"] != 129 or not all(_calls):
+    bad.append(f"bridge: {_br} {_calls}")
 # English as subtitles write it
 for _a, _b in (("You re late", "You're late"), ("I don t know", "I don't know"), ("Il ask you", "I'll ask you"),
                ("-l heard.", "- I heard."), ("I feel ill", "I feel ill"), ("What s up?", "What's up?")):
