@@ -136,6 +136,8 @@ text-shadow:0 0 3px #000,0 0 3px #000,2px 2px 2px #000,-2px -2px 2px #000,2px -2
 #busy-live figcaption span{background:rgba(0,0,0,.7);padding:3px 10px;border-radius:5px}
 #stage:has(#busy-live:not([hidden])) #busy{top:auto;bottom:14px;transform:none}
 #busy{top:50%;bottom:auto;transform:translateY(-50%)}
+/* a short video panel: the run panel scrolls inside it instead of running off its top and bottom */
+#busy{max-height:calc(100% - 16px);overflow:auto}
 #stage:has(#busy:not([hidden])) #welcome{visibility:hidden}
 #busy h3{margin:0;font-size:1.15em;display:flex;align-items:baseline;gap:10px}
 #busy h3 .left{margin-inline-start:auto;font-size:1.25em;font-variant-numeric:tabular-nums;color:#fff;font-weight:600}

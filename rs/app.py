@@ -118,8 +118,11 @@ def job_queue():
             q["msg"] = name
             stage(f"{i + 1} מתוך {len(todo)}: {name}", base + a * span, base + b * span)
         try:
-            d = project.open_video(q["path"])
-            data = pipeline.run(d, s, log=log, prog=prog, stage=st, live=LIVE if d == STATE["proj"] else None)
+            # the film being read is the open one: the page shows it like a run of its own (steps, the live frame,
+            # cues as they come) - with no film open the steps all said "waiting" and the screen stayed empty
+            d = open_video(q["path"])
+            LIVE.clear()
+            data = pipeline.run(d, s, log=log, prog=prog, stage=st, live=LIVE)
             out = srt.out_path(q["path"], overwrite=s["overwrite"])
             srt.write(out, data["cues"], tags=s["tags"], colour=s["colour"], rtl_marks=s["rtl_marks"])
             rv = sum(1 for c in data["cues"] if c["review"])
