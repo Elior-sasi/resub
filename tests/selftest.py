@@ -159,6 +159,10 @@ for _a in ("STIK", "rent", "PO JOT", "Ta87 ay 700", "old shirt...\ndifferent\nda
 for _a in ("Yeah.", "Ziva!", "What are you doing?\n- Nothing.", "OK."):
     if _kt(_a) != _a:
         bad.append(f"deep check dropped: {_a!r} -> {_kt(_a)!r}")
+from rs.missed import _read_ok as _rok    # a 2-letter answer is a subtitle too ("No." at 00:15:38 of Bonjour)
+for _a, _w in (("No.", True), ("Hi!", True), ("OK?", True), ("No", False), ("Xq.", False), ("a.", False)):
+    if _rok(_a) != _w:
+        bad.append(f"deep check read_ok {_a!r} -> {not _w}")
 # a word on a sign / logo is not a cue ("PEAVEY" on an amplifier); a shout in capitals is
 for _t, _c, _want in (("PEAVEY", "#b0a0e0", True), ("PEAVEY", "#ffffff", True), ("STOP!", "#ffffff", False),
                       ("HELP ME", "#ffffff", False), ("NO WAY", "#ffffff", False), ("Why?", "#ffffff", False)):

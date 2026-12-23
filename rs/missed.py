@@ -12,8 +12,14 @@ from . import vio, vote, words
 
 
 def _read_ok(text):
+    """Enough letters to be a reading, not noise: a 3-letter run, 2 Hebrew/CJK letters, or a short real word that
+    ends like a sentence ("No." "Hi!" "OK?" - "No." at 00:15:38 of Bonjour was read by the deep check and thrown
+    away here for having only 2 letters, 2026-12-23)."""
     t = text.strip()
-    return bool(re.search(r"[^\W\d_]{3,}", t) or re.search(r"[֐-׿؀-ۿ぀-鿿]{2,}", t))
+    if re.search(r"[^\W\d_]{3,}", t) or re.search(r"[֐-׿؀-ۿ぀-鿿]{2,}", t):
+        return True
+    ws = re.findall(r"[^\W\d_]+", t)
+    return bool(ws) and all(len(w) >= 2 and words.known(w) for w in ws) and bool(re.search(r"[.?!…]\W*$", t))
 
 
 HEB = re.compile(r"[\u0590-\u05FF\u0600-\u06FF]")
